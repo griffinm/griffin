@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Menu, NumberInput, Select, Text, TextInput, Textarea } from '@mantine/core'
+import { Menu, NumberInput, Select, Text, TextInput } from '@mantine/core'
 import { DatePickerInput } from '@mantine/dates'
 import { IconCheck, IconX } from '@tabler/icons-react'
 import '@mantine/dates/styles.css'
 import { getPillStyle } from '@/components/dropdowns/colors'
 import { CellValue } from '@/types/dataTable'
+import { RichTextCell } from './RichTextCell'
 import { ResolvedColumn, ResolvedSelectOption, isEmptyValue } from './view'
 
 /**
@@ -221,23 +222,16 @@ export function CellEditor({
       )
     }
     default:
-      // In-table text cells are multi-line: Enter inserts a newline and the
-      // cell grows (Task's description Textarea is the NodeView precedent).
-      // The filter chip's value stays a single-line input.
+      // In-table text cells are rich text (markdown shortcuts + "@" note
+      // links) stored as TipTap HTML — see RichTextCell. It guards against
+      // upstream echo itself, so it gets the raw value/onChange, not the
+      // draft. The filter chip's value stays a plain single-line input.
       if (variant === 'unstyled') {
         return (
-          <Textarea
-            variant="unstyled"
-            size="xs"
-            autosize
-            minRows={1}
-            value={isEmptyValue(draft) ? '' : String(draft)}
-            onChange={(e) => setDraft(e.target.value === '' ? null : e.target.value)}
+          <RichTextCell
+            value={value}
+            onChange={onChange}
             placeholder={placeholder}
-            // Keep keystrokes inside the cell: without this, ProseMirror sees
-            // the bubbled Enter, handles it itself, and pulls focus out of the
-            // textarea mid-typing.
-            onKeyDown={(e) => e.stopPropagation()}
           />
         )
       }

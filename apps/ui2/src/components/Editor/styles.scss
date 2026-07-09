@@ -360,6 +360,51 @@
     }
   }
 
+  // ---- column resize ---------------------------------------------------------
+
+  // The handle is absolutely positioned against its th.
+  &__th {
+    position: relative;
+  }
+
+  // A 9px hit strip straddling the column boundary; the visible cue is a 2px
+  // line revealed on hover (same quiet-affordance convention as the config
+  // chevron and clear buttons).
+  &__resize-handle {
+    position: absolute;
+    top: 0;
+    right: -5px;
+    width: 9px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 1;
+
+    &::after {
+      content: '';
+      position: absolute;
+      top: 15%;
+      bottom: 15%;
+      left: 50%;
+      width: 2px;
+      transform: translateX(-50%);
+      border-radius: 2px;
+      background: var(--mantine-color-blue-filled);
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+
+    &:hover::after {
+      opacity: 0.55;
+    }
+  }
+
+  // Keep the indicator lit for the whole drag, even when the pointer outruns
+  // the hit strip (pointer capture keeps the events flowing regardless).
+  th.is-resizing &__resize-handle::after {
+    opacity: 1;
+  }
+
   // ---- column headers: small-caps tracked labels with a type glyph ----------
   // (echoes the sidebar's section labels — WORKSPACE, NOTEBOOKS)
 
@@ -425,6 +470,49 @@
     }
   }
 
+  // Rich text cells: a static HTML read view that swaps to a nested TipTap
+  // editor on click (see RichTextCell). Typography mirrors the xs inputs the
+  // other cell types use; the same class styles both modes so the swap is
+  // seamless.
+  &__rich-cell {
+    min-height: 24px;
+    padding: 2px 0;
+    font-size: var(--mantine-font-size-xs);
+    line-height: 1.55;
+    cursor: text;
+    outline: none;
+
+    p {
+      margin: 0;
+    }
+
+    p + p,
+    p + ul,
+    p + ol,
+    ul + p,
+    ol + p {
+      margin-top: 0.3em;
+    }
+
+    ul,
+    ol {
+      margin: 0;
+      padding-left: 1.2rem;
+    }
+
+    code {
+      padding: 0 4px;
+      border-radius: 4px;
+      background: var(--mantine-color-default-hover);
+      font-size: 0.9em;
+    }
+  }
+
+  &__rich-cell-placeholder {
+    color: var(--mantine-color-dimmed);
+    opacity: 0.45;
+  }
+
   &__actions-col {
     width: 32px;
   }
@@ -466,9 +554,16 @@
 // The data table draws its own hairlines: reset the prose-table cell chrome
 // that the editor applies to every <table> in the document (scoped under
 // .ProseMirror + card to win that specificity battle), then add ours back.
-// Fixed layout: data columns share the width evenly; the actions column
-// keeps its 32px.
+// Fixed layout: every data column has a px width (stored or default) and the
+// table is exactly that wide (inline width from the NodeView overrides the
+// width: 100% below) — unless a column "fills", which stretches the table to
+// full width. The actions column keeps its 32px.
 .ProseMirror .data-table__card .data-table__table {
+  // mui-tiptap's RichTextContent sets `.ProseMirror table { display: block }`
+  // (prose-table scrolling), which silently disables table layout — width:100%,
+  // table-layout: fixed, and th widths all stop applying. Restore real table
+  // display; the card handles horizontal scrolling instead.
+  display: table;
   width: 100%;
   min-width: 320px;
   margin: 0;
@@ -496,4 +591,15 @@
   tbody tr:last-of-type td {
     border-bottom: none;
   }
+}
+
+// The nested cell editor's root is itself a .ProseMirror, so the outer
+// editor's field styles (min-height: 200px, overflow-y: auto — Editor.tsx's
+// sx targets every descendant .ProseMirror) match it too; reset them at
+// higher specificity.
+.data-table .data-table__rich-cell .ProseMirror {
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  outline: none;
 }

@@ -1,4 +1,5 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { randomBytes } from "crypto";
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateDto } from "./dto/create.dto";
 import { UpdateDto } from "./dto/update.dto";
@@ -224,7 +225,40 @@ export class NoteService {
       where: { id, notebook: { user: { id: userId } } },
       data: {
         deletedAt: new Date(),
+        // Kill any public share link when the note is deleted.
+        shareToken: null,
       },
     });
+  }
+
+  /**
+   * Enable (or regenerate) public sharing for a note the user owns. Mints a fresh
+   * unguessable token — the public URL slug — invalidating any previous link.
+   */
+  async enableShare(id: string, userId: string) {
+    const note = await this.prisma.note.findFirst({
+      where: { id, deletedAt: null, notebook: { user: { id: userId } } },
+    });
+    if (!note) {
+      throw new NotFoundException('Note not found or access denied');
+    }
+
+    const shareToken = randomBytes(24).toString('base64url');
+    await this.prisma.note.update({ where: { id }, data: { shareToken } });
+
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:4200';
+    return { shareToken, shareUrl: `${frontendUrl}/share/${shareToken}` };
+  }
+
+  /** Revoke public sharing for a note the user owns (the public URL stops working). */
+  async disableShare(id: string, userId: string) {
+    const note = await this.prisma.note.findFirst({
+      where: { id, notebook: { user: { id: userId } } },
+    });
+    if (!note) {
+      throw new NotFoundException('Note not found or access denied');
+    }
+
+    await this.prisma.note.update({ where: { id }, data: { shareToken: null } });
   }
 }

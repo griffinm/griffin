@@ -1,5 +1,5 @@
 import { baseClient } from "./baseClient";
-import { Note } from "@/types/note";
+import { Note, PublicNote } from "@/types/note";
 import { Tag } from "@/types/tag";
 
 export const fetchNotesByNotebook = async (notebookId: string): Promise<Note[]> => {
@@ -47,5 +47,28 @@ export const addTagToNote = async (noteId: string, tagName: string): Promise<Tag
 
 export const removeTagFromNote = async (noteId: string, tagId: string): Promise<void> => {
   await baseClient.delete(`/notes/${noteId}/tags/${tagId}`);
+};
+
+// --- Public sharing ---------------------------------------------------------
+
+/** Fetch the public, read-only view of a shared note (no auth required). */
+export const fetchPublicNote = async (token: string): Promise<PublicNote> => {
+  const response = await baseClient.get<PublicNote>(`/share/${token}`);
+  return response.data;
+};
+
+/** Enable (or regenerate) public sharing for a note; returns the share token + absolute URL. */
+export const shareNote = async (
+  id: string,
+): Promise<{ shareToken: string; shareUrl: string }> => {
+  const response = await baseClient.post<{ shareToken: string; shareUrl: string }>(
+    `/notes/${id}/share`,
+  );
+  return response.data;
+};
+
+/** Revoke public sharing for a note. */
+export const unshareNote = async (id: string): Promise<void> => {
+  await baseClient.delete(`/notes/${id}/share`);
 };
 

@@ -67,6 +67,22 @@ export class NotesController {
     this.noteService.delete(id, request.user.id);
   }
 
+  @Post(':id/share')
+  async enableShare(
+    @Req() request: RequestWithUser,
+    @Param('id') id: string,
+  ): Promise<{ shareToken: string; shareUrl: string }> {
+    return this.noteService.enableShare(id, request.user.id);
+  }
+
+  @Delete(':id/share')
+  async disableShare(
+    @Req() request: RequestWithUser,
+    @Param('id') id: string,
+  ): Promise<void> {
+    await this.noteService.disableShare(id, request.user.id);
+  }
+
   @Get(':id/tags')
   async getTags(
     @Req() request: RequestWithUser,

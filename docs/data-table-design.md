@@ -59,9 +59,13 @@ affordance is a possible follow-up (out of scope here).
 - Round-trips through copy/paste and is pruned when deleted (reusing the Dropdown machinery).
 
 **Non-goals (v1)** — explicitly deferred: formulas/computed columns, relations between tables,
-rich content inside cells, cross-note shared table definitions, server-side pagination,
-multi-column sort, grouping, column reordering, and indexing table contents into Typesense
-search.
+rich content inside cells *(since added: text cells now store rich TipTap HTML — markdown
+marks/lists and `@` note links; see `docs/editor-plugins.md`)*, cross-note shared table
+definitions, server-side pagination, multi-column sort, grouping, column reordering *(column
+resizing has since been added: drag a header's right edge; px width persists on
+`DataTableColumn.width`; the table is as wide as its columns unless the last
+column is dragged to the card edge, which sets `fill` and makes it full width)*,
+and indexing table contents into Typesense search.
 
 ## 4. Architecture overview
 
@@ -144,7 +148,8 @@ export interface DataTableColumn {
   dropdownId?: string;   // for type === 'select': source options from a reusable
                          // Dropdown definition instead; cells then store the
                          // option id, so Dropdown renames propagate to cells
-  width?: number;        // optional, reserved for column resize (future)
+  width?: number;        // px, set by drag-resizing a header edge (since added)
+  fill?: boolean;        // stretch to the card edge = full-width table (since added)
 }
 
 // Stored value by type: text -> string | number -> number | date -> ISO string | select -> string
@@ -461,7 +466,8 @@ conventions, so the table renders consistently in both the editor and `HtmlPrevi
 - Filter combinator — AND vs OR / mixed? *(v1: AND.)*
 - Expected max rows per table — does v1 need pagination? *(v1: assume small, client-side.)*
 - Should data-table contents be searchable in Typesense? *(v1: no; index as a follow-up.)*
-- Column reordering / resizing in v1? *(v1: no; `width` reserved on the column type.)*
+- Column reordering / resizing in v1? *(v1: no; `width` reserved on the column type.
+  Resizing has since been added — reordering remains open.)*
 
 ## 13. Files at a glance
 

@@ -16,10 +16,21 @@ export interface DataTableColumn {
    * definition instead of `options`; cells then store the option id.
    */
   dropdownId?: string;
-  /** Reserved for future column resizing. */
+  /** Column width in px (set by drag-resizing); unset = a default width. */
   width?: number;
+  /**
+   * Stretch to the card's right edge, making the table full width (set by
+   * dragging the last column's edge to the edge of the card; at most one
+   * column has it). Without a fill column the table is exactly as wide as
+   * its columns.
+   */
+  fill?: boolean;
 }
 
+/**
+ * text cells hold TipTap HTML (rich text; legacy cells may hold plain
+ * strings), number -> number, date -> ISO string, select -> string.
+ */
 export type DataTableCellValue = string | number | null;
 
 export interface DataTableRow {

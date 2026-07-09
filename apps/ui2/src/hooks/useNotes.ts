@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient, UseQueryResult, UseMutationResult } from '@tanstack/react-query';
-import { fetchNotesByNotebook, fetchNoteById, createNote, updateNote, deleteNote, fetchRecentNotes, CreateOrUpdateNoteData } from '@/api/notesApi';
-import { Note } from '@/types/note';
+import { fetchNotesByNotebook, fetchNoteById, createNote, updateNote, deleteNote, fetchRecentNotes, fetchPublicNote, shareNote, unshareNote, CreateOrUpdateNoteData } from '@/api/notesApi';
+import { Note, PublicNote } from '@/types/note';
 import { notifications } from '@mantine/notifications';
 
 // Hook for fetching notes by notebook ID
@@ -103,6 +103,49 @@ export const useRecentNotes = (limit = 5): UseQueryResult<Note[], Error> => {
     queryKey: ['notes', 'recent', limit],
     queryFn: () => fetchRecentNotes(limit),
     staleTime: 2 * 60 * 1000, // 2 minutes
+  });
+};
+
+// Hook for fetching the public, read-only view of a shared note (no auth).
+// `retry: false` so a revoked/invalid link fails fast to the "unavailable" state.
+export const usePublicSharedNote = (token: string): UseQueryResult<PublicNote, Error> => {
+  return useQuery({
+    queryKey: ['publicNote', token],
+    queryFn: () => fetchPublicNote(token),
+    enabled: !!token,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+};
+
+// Hook for enabling/regenerating a note's public share link
+export const useShareNote = (): UseMutationResult<{ shareToken: string; shareUrl: string }, Error, string, unknown> => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => shareNote(id),
+    onSuccess: (_data, id) => {
+      // Refetch the note so its `shareToken` (share state) updates everywhere.
+      queryClient.invalidateQueries({ queryKey: ['note', id] });
+    },
+    onError: () => {
+      notifications.show({ title: 'Error', message: 'Failed to create share link', color: 'red' });
+    },
+  });
+};
+
+// Hook for revoking a note's public share link
+export const useUnshareNote = (): UseMutationResult<void, Error, string, unknown> => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => unshareNote(id),
+    onSuccess: (_data, id) => {
+      queryClient.invalidateQueries({ queryKey: ['note', id] });
+    },
+    onError: () => {
+      notifications.show({ title: 'Error', message: 'Failed to stop sharing', color: 'red' });
+    },
   });
 };
 

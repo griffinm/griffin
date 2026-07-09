@@ -7,6 +7,7 @@ import {
 import type { Editor } from '@tiptap/core'
 import {
   ActionMenuList,
+  EDITOR_ACTIONS,
   type ActionMenuListRef,
   type EditorAction,
 } from './ActionMenuList'
@@ -42,9 +43,32 @@ interface AtMenuListProps {
 
 type Mode = 'actions' | 'noteLink' | 'dropdown'
 
+// The node each action inserts ("table" means the stock prose-table nodes).
+// An action is offered only when the host editor's schema has its node, so a
+// reduced editor (e.g. a data-table cell, which only registers NoteLink) gets
+// a reduced menu without any extra configuration.
+const ACTION_NODE: Record<string, string> = {
+  'link-note': 'noteLink',
+  dropdown: 'dropdown',
+  prompt: 'prompt',
+  question: 'question',
+  task: 'task',
+  table: 'table',
+  dataTable: 'dataTable',
+}
+
 export const AtMenuList = forwardRef<AtMenuListRef, AtMenuListProps>(
   ({ query, command, editor, range }, ref) => {
-    const [mode, setMode] = useState<Mode>('actions')
+    const availableActions = EDITOR_ACTIONS.filter(
+      (action) => !!editor.schema.nodes[ACTION_NODE[action.id]],
+    )
+    // When linking notes is all this editor can do, the actions stage would be
+    // a one-item menu — skip straight to the note search instead.
+    const [mode, setMode] = useState<Mode>(() =>
+      availableActions.length === 1 && availableActions[0].id === 'link-note'
+        ? 'noteLink'
+        : 'actions',
+    )
     const actionListRef = useRef<ActionMenuListRef>(null)
     const noteListRef = useRef<NoteLinkListRef>(null)
     const dropdownListRef = useRef<DropdownPickerListRef>(null)
@@ -136,6 +160,7 @@ export const AtMenuList = forwardRef<AtMenuListRef, AtMenuListProps>(
       return (
         <ActionMenuList
           ref={actionListRef}
+          availableActions={availableActions}
           query={query}
           onSelect={handleActionSelect}
         />

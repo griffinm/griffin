@@ -41,6 +41,8 @@ export interface ActionMenuListRef {
 }
 
 interface ActionMenuListProps {
+  /** The actions this editor offers (pre-filtered by schema in AtMenuList). */
+  availableActions: EditorAction[]
   /** Text typed after the "@" trigger — filters the action list. */
   query: string
   /** Invoked with the chosen action (Enter or click). */
@@ -48,13 +50,13 @@ interface ActionMenuListProps {
 }
 
 export const ActionMenuList = forwardRef<ActionMenuListRef, ActionMenuListProps>(
-  ({ query, onSelect }, ref) => {
+  ({ availableActions, query, onSelect }, ref) => {
     const [selectedIndex, setSelectedIndex] = useState(0)
 
     // Command-palette style: narrow the actions by a case-insensitive substring
     // of whatever has been typed after "@" (empty query shows everything).
     const q = query.toLowerCase()
-    const actions = EDITOR_ACTIONS.filter((a) => a.label.toLowerCase().includes(q))
+    const actions = availableActions.filter((a) => a.label.toLowerCase().includes(q))
 
     useEffect(() => {
       setSelectedIndex(0)

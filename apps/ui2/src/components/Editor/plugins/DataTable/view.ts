@@ -29,6 +29,28 @@ export interface ResolvedColumn extends DataTableColumn {
 export const isEmptyValue = (value: CellValue | undefined): boolean =>
   value === null || value === undefined || value === ''
 
+/**
+ * The visible text of a cell value. Text cells store TipTap HTML (rich text;
+ * note-link pills carry the linked note's title as the span's text), so
+ * sorting, filtering, and coercion must compare what the user sees, not the
+ * markup. Legacy plain strings and numbers pass through unchanged.
+ */
+export const toPlainText = (value: CellValue | undefined): string => {
+  if (isEmptyValue(value)) return ''
+  const raw = String(value)
+  if (!raw.startsWith('<')) return raw
+  return raw
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 /** The stored cell values of a select column in their defined order. */
 const selectOrder = (column: ResolvedColumn): string[] =>
   column.resolvedOptions?.map((option) => option.value) ?? column.options ?? []
@@ -40,7 +62,7 @@ export const resolveSelectLabel = (
 ): string => {
   if (isEmptyValue(value)) return ''
   const option = column.resolvedOptions?.find((o) => o.value === String(value))
-  return option ? option.label : String(value)
+  return option ? option.label : toPlainText(value)
 }
 
 /**
@@ -73,7 +95,7 @@ const toComparable = (
       return resolveSelectLabel(value, column).toLowerCase()
     }
     default:
-      return String(value).toLowerCase()
+      return toPlainText(value).toLowerCase()
   }
 }
 
@@ -113,7 +135,9 @@ const matchesFilter = (
   if (isEmptyValue(value)) return false
 
   if (filter.op === 'contains') {
-    return String(value).toLowerCase().includes(String(filter.value).toLowerCase())
+    return toPlainText(value)
+      .toLowerCase()
+      .includes(String(filter.value).toLowerCase())
   }
 
   // Select equality is raw-value identity (two distinct orphaned values must
@@ -197,11 +221,11 @@ export const coerceValue = (value: CellValue | undefined, to: ColumnType): CellV
   if (isEmptyValue(value)) return null
   switch (to) {
     case 'number': {
-      const n = Number(value)
+      const n = Number(toPlainText(value))
       return Number.isFinite(n) ? n : null
     }
     case 'date': {
-      const t = Date.parse(String(value))
+      const t = Date.parse(toPlainText(value))
       return Number.isNaN(t) ? null : formatDateValue(new Date(t))
     }
     default:

@@ -114,6 +114,7 @@ model Note {
   updatedAt  DateTime   @updatedAt @map("updated_at")
   deletedAt  DateTime?  @map("deleted_at")
   pinnedAt   DateTime?  @map("pinned_at")
+  shareToken String?    @unique @map("share_token") // present = note is publicly shared; the token is the public URL slug
   media      Media[]
   notebook   Notebook   @relation(fields: [notebookId], references: [id])
   questions  Question[]

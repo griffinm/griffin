@@ -1,0 +1,354 @@
+/*
+ * Self-contained dark-only styles for the public shared-note page.
+ *
+ * The page is intentionally independent of Mantine's color scheme (which is
+ * "auto" app-wide): every colour here is hardcoded for dark mode so a shared
+ * note always renders the same, logged in or out. Covers the page shell, the
+ * document chrome, and the server-rendered note HTML — base prose plus the
+ * static markup the backend emits for note-links, dropdowns, tasks, questions,
+ * and data tables (see apps/api/src/share/renderSharedNoteHtml.ts).
+ */
+
+/* --- Shell + document chrome ------------------------------------------------ */
+
+.shared-page {
+  min-height: 100vh;
+  width: 100%;
+  background: #1a1b1e;
+  color: #dee2e6;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.shared-note {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem 5rem;
+}
+
+.shared-note__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+  color: #909296;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.shared-note__brand img {
+  height: 1.5rem;
+  width: 1.5rem;
+  object-fit: contain;
+}
+
+.shared-note__title {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #f1f3f5;
+  margin: 0 0 0.5rem;
+}
+
+.shared-note__meta {
+  font-size: 0.85rem;
+  color: #909296;
+  margin: 0 0 2rem;
+}
+
+.shared-note__state {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+  color: #909296;
+}
+.shared-note__state h2 {
+  color: #dee2e6;
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+/* Minimal CSS spinner (no Mantine dependency). */
+.shared-note__spinner {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 3px solid #373a40;
+  border-top-color: #4dabf7;
+  animation: shared-note-spin 0.8s linear infinite;
+}
+@keyframes shared-note-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* --- Base prose ------------------------------------------------------------- */
+
+.shared-note-content {
+  font-size: 1rem;
+  line-height: 1.7;
+  color: #dee2e6;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.shared-note-content h1,
+.shared-note-content h2,
+.shared-note-content h3,
+.shared-note-content h4,
+.shared-note-content h5,
+.shared-note-content h6 {
+  color: #f1f3f5;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+.shared-note-content h1 { font-size: 1.6em; }
+.shared-note-content h2 { font-size: 1.35em; }
+.shared-note-content h3 { font-size: 1.15em; }
+.shared-note-content h4 { font-size: 1em; }
+
+.shared-note-content p { margin: 0.6em 0; }
+
+.shared-note-content a {
+  color: #4dabf7;
+  text-decoration: none;
+}
+.shared-note-content a:hover { text-decoration: underline; }
+
+.shared-note-content ul,
+.shared-note-content ol {
+  margin: 0.6em 0;
+  padding-left: 1.5em;
+}
+.shared-note-content li { margin: 0.2em 0; }
+
+.shared-note-content blockquote {
+  margin: 0.8em 0;
+  padding-left: 1em;
+  border-left: 3px solid #373a40;
+  color: #adb5bd;
+}
+
+.shared-note-content code {
+  background: #2c2e33;
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  font-size: 0.9em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.shared-note-content pre {
+  background: #2c2e33;
+  padding: 1em;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+.shared-note-content pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.shared-note-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.shared-note-content hr {
+  border: none;
+  border-top: 1px solid #373a40;
+  margin: 1.5em 0;
+}
+
+/* Regular (ProseMirror) tables embedded in note content. */
+.shared-note-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.8em 0;
+}
+.shared-note-content th,
+.shared-note-content td {
+  border: 1px solid #373a40;
+  padding: 0.4em 0.6em;
+  text-align: left;
+}
+.shared-note-content th { background: #25262b; }
+
+/* TipTap task lists (inline checkboxes) — display state, never editable. */
+.shared-note-content ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+}
+.shared-note-content ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+.shared-note-content ul[data-type='taskList'] input {
+  pointer-events: none;
+  margin-top: 0.35em;
+}
+
+/* --- Note-link pill (inert; id stripped server-side) ------------------------ */
+
+.shared-note-content .note-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px 0 4px;
+  border-radius: 4px;
+  background-color: rgba(34, 139, 230, 0.18);
+  color: #74c0fc;
+  font-weight: 500;
+  font-size: 0.95em;
+  line-height: 1.5;
+  text-decoration: none;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.shared-note-content .note-link-pill::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2224%22%20height=%2224%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22%23000%22%20stroke-width=%222%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Cpath%20d=%22M14%203v4a1%201%200%200%200%201%201h4%22/%3E%3Cpath%20d=%22M17%2021h-10a2%202%200%200%201%20-2%20-2v-14a2%202%200%200%201%202%20-2h7l5%205v11a2%202%200%200%201%20-2%202z%22/%3E%3Cpath%20d=%22M9%209h1%22/%3E%3Cpath%20d=%22M9%2013h6%22/%3E%3Cpath%20d=%22M9%2017h6%22/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%2224%22%20height=%2224%22%20viewBox=%220%200%2024%2024%22%20fill=%22none%22%20stroke=%22%23000%22%20stroke-width=%222%22%20stroke-linecap=%22round%22%20stroke-linejoin=%22round%22%3E%3Cpath%20d=%22M14%203v4a1%201%200%200%200%201%201h4%22/%3E%3Cpath%20d=%22M17%2021h-10a2%202%200%200%201%20-2%20-2v-14a2%202%200%200%201%202%20-2h7l5%205v11a2%202%200%200%201%20-2%202z%22/%3E%3Cpath%20d=%22M9%209h1%22/%3E%3Cpath%20d=%22M9%2013h6%22/%3E%3Cpath%20d=%22M9%2017h6%22/%3E%3C/svg%3E") no-repeat center / contain;
+}
+
+/* --- Dropdown pill (note body + data-table cells) --------------------------- */
+
+.shared-note-content .shared-dropdown-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-weight: 500;
+  font-size: 0.85em;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  vertical-align: baseline;
+  background: rgba(134, 142, 150, 0.2);
+  color: #c1c2c5;
+}
+.shared-note-content [data-color='gray']   { background: rgba(134, 142, 150, 0.20); color: #c1c2c5; }
+.shared-note-content [data-color='dark']   { background: rgba(193, 194, 197, 0.15); color: #c1c2c5; }
+.shared-note-content [data-color='red']    { background: rgba(250, 82, 82, 0.18);   color: #ff8787; }
+.shared-note-content [data-color='pink']   { background: rgba(230, 73, 128, 0.18);  color: #faa2c1; }
+.shared-note-content [data-color='grape']  { background: rgba(190, 75, 219, 0.18);  color: #e599f7; }
+.shared-note-content [data-color='violet'] { background: rgba(121, 80, 242, 0.20);  color: #b197fc; }
+.shared-note-content [data-color='indigo'] { background: rgba(76, 110, 245, 0.20);  color: #91a7ff; }
+.shared-note-content [data-color='blue']   { background: rgba(34, 139, 230, 0.20);  color: #74c0fc; }
+.shared-note-content [data-color='cyan']   { background: rgba(21, 170, 191, 0.18);  color: #66d9e8; }
+.shared-note-content [data-color='teal']   { background: rgba(18, 184, 134, 0.18);  color: #63e6be; }
+.shared-note-content [data-color='green']  { background: rgba(64, 192, 87, 0.18);   color: #8ce99a; }
+.shared-note-content [data-color='lime']   { background: rgba(130, 201, 30, 0.18);  color: #c0eb75; }
+.shared-note-content [data-color='yellow'] { background: rgba(250, 176, 5, 0.18);   color: #ffe066; }
+.shared-note-content [data-color='orange'] { background: rgba(253, 126, 20, 0.18);  color: #ffc078; }
+
+/* --- Task block node -------------------------------------------------------- */
+
+.shared-note-content .shared-task {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.35em 0;
+}
+.shared-note-content .shared-task__box {
+  flex-shrink: 0;
+  width: 1.05em;
+  height: 1.05em;
+  border: 1.5px solid #5c5f66;
+  border-radius: 4px;
+}
+.shared-note-content .shared-task[data-checked='true'] .shared-task__box {
+  background: #4dabf7;
+  border-color: #4dabf7;
+  position: relative;
+}
+.shared-note-content .shared-task[data-checked='true'] .shared-task__box::after {
+  content: '';
+  position: absolute;
+  left: 0.32em;
+  top: 0.12em;
+  width: 0.28em;
+  height: 0.55em;
+  border: solid #1a1b1e;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.shared-note-content .shared-task[data-checked='true'] .shared-task__title {
+  color: #909296;
+  text-decoration: line-through;
+}
+.shared-note-content .shared-task__due {
+  font-size: 0.8em;
+  color: #909296;
+}
+
+/* --- Question block node ---------------------------------------------------- */
+
+.shared-note-content .shared-question {
+  margin: 0.8em 0;
+  padding: 0.75em 1em;
+  border: 1px solid #373a40;
+  border-radius: 8px;
+  background: #25262b;
+}
+.shared-note-content .shared-question__q {
+  font-weight: 600;
+  color: #f1f3f5;
+}
+.shared-note-content .shared-question__a {
+  margin-top: 0.35em;
+  color: #c1c2c5;
+}
+
+/* --- Data table ------------------------------------------------------------- */
+
+.shared-note-content .shared-data-table-wrap {
+  margin: 0.8em 0;
+  overflow-x: auto;
+  border: 1px solid #373a40;
+  border-radius: 8px;
+}
+.shared-note-content .shared-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  margin: 0;
+}
+.shared-note-content .shared-data-table th {
+  text-align: left;
+  font-weight: 600;
+  color: #c1c2c5;
+  padding: 0.4em 0.7em;
+  border-bottom: 1px solid #373a40;
+  white-space: nowrap;
+}
+.shared-note-content .shared-data-table td {
+  padding: 0.35em 0.7em;
+  border-bottom: 1px solid rgba(55, 58, 64, 0.6);
+  vertical-align: top;
+}
+.shared-note-content .shared-data-table tr:last-child td {
+  border-bottom: none;
+}
+/* Rich-text cells carry their own paragraphs — keep them tight in a cell. */
+.shared-note-content .shared-data-table td p {
+  margin: 0;
+}
+/* Tables with user-resized columns mirror the editor's fixed layout; the
+   wrap already scrolls horizontally when the fixed widths exceed it. */
+.shared-note-content .shared-data-table--fixed {
+  table-layout: fixed;
+}
+.shared-note-content .shared-data-table--fixed th {
+  overflow: hidden; /* th is white-space: nowrap; clip instead of bleeding */
+  text-overflow: ellipsis;
+}

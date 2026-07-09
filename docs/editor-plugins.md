@@ -40,6 +40,7 @@ apps/ui2/src/components/Editor/
     │   ├── Component.tsx
     │   ├── MenuItem.tsx
     │   ├── CellEditor.tsx        # typed inline cell input
+    │   ├── RichTextCell.tsx      # rich text cell (nested TipTap editor)
     │   ├── ColumnHeader.tsx      # sort cycling + column config popover
     │   ├── FilterBar.tsx         # persisted filter editor
     │   └── view.ts               # pure sort/filter/coercion helpers
@@ -354,6 +355,30 @@ addInputRules() {
   none → asc → desc) and **filtered** (AND-combined per-column conditions). Distinct
   from the stock prose table (`TableImproved`), which stays free-form; design
   rationale and data shapes in [docs/data-table-design.md](data-table-design.md).
+- **Text cells are rich text** — the cell value holds TipTap HTML (cells
+  written before this stay plain strings and remain valid). Each cell renders
+  a static HTML read view and swaps to a **nested TipTap editor** on click
+  ([RichTextCell.tsx](../apps/ui2/src/components/Editor/plugins/DataTable/RichTextCell.tsx))
+  — one live editor at a time, so large tables stay cheap. The cell editor's
+  schema is a reduced StarterKit (marks, paragraphs, bullet/ordered lists; no
+  headings/blockquotes/code blocks) plus `NoteLinkExtension`, so markdown
+  shortcuts and the `@` menu work inside cells; the schema-filtered action
+  menu (see NoteLink) leaves only "Link To Note" there and skips straight to
+  the note search. Sorting, filtering, and type coercion compare the
+  *visible* text via `toPlainText` in `view.ts`, never the markup.
+- **Columns are resizable** — drag a header's right edge (`ResizeHandle.tsx`);
+  the px width persists on `DataTableColumn.width` through the normal debounced
+  PATCH, so it's shared across viewers like sort/filters. The table is exactly
+  as wide as its columns (never-resized ones get `DEFAULT_COLUMN_WIDTH`) —
+  **not** full width. Dragging the *last* column's edge into the snap zone at
+  the card's right edge sets `fill: true` on that column instead: it flexes to
+  the edge and the table becomes full width; dragging it back inward clears
+  the flag. Double-click a handle to reset that column's width. During the
+  drag the handle writes `th`/`table` `style.width` imperatively and commits
+  once on release — re-rendering the nested cell editors per pointermove is
+  too slow. Note the scoped `display: table` reset in `styles.scss`:
+  mui-tiptap sets `.ProseMirror table { display: block }`, which would
+  otherwise silently disable table layout (and th widths) here.
 - **Select columns** have two option sources (chosen in the column config popover):
   **custom** typed-in strings stored on the column, or a **linked Dropdown
   definition** (`column.dropdownId`) reusing the Dropdown feature's options. Linked
@@ -390,7 +415,8 @@ addInputRules() {
 - **Trigger:** Toolbar button (`DataTableMenuItem`, database icon, `noteId`-gated) and
   the `@ → Data Table` action (direct insert).
 - **Files:** `Extension.ts`, `Component.tsx`, `MenuItem.tsx`, `CellEditor.tsx`,
-  `ColumnHeader.tsx`, `FilterBar.tsx`, `view.ts`; plus the `data-tables` API module
+  `RichTextCell.tsx`, `ColumnHeader.tsx`, `FilterBar.tsx`, `ResizeHandle.tsx`,
+  `view.ts`; plus the `data-tables` API module
   ([apps/api/src/data-tables/](../apps/api/src/data-tables/)).
 
 ### Question — `plugins/Question/`
@@ -442,7 +468,10 @@ addInputRules() {
   (debounced Typesense search, or a pasted `/notes/:id` URL); **Dropdown** →
   [DropdownPickerList.tsx](../apps/ui2/src/components/Editor/plugins/NoteLink/DropdownPickerList.tsx)
   (lists the user's dropdowns and inserts a placement via `insertContentAt`). To add an
-  action, add an entry to `EDITOR_ACTIONS` and a branch + stage to `AtMenuList`.
+  action, add an entry to `EDITOR_ACTIONS`, a branch + stage to `AtMenuList`, and its
+  node name to `ACTION_NODE` there — actions are offered only when the host editor's
+  schema has that node, which is how reduced editors (e.g. data-table cells, which
+  register only NoteLink) get a reduced menu automatically.
 - **Rendering & storage:** Custom `renderHTML`/`renderText` return just the note title;
   Mention wraps it in `<span data-type="noteLink" data-id=… data-label=…>` which is what
   round-trips. Styled via the `.note-link-pill` class so it looks consistent in the

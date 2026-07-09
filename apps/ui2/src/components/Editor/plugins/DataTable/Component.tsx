@@ -23,6 +23,11 @@ import { CellEditor } from './CellEditor'
 import { ColumnHeader } from './ColumnHeader'
 import { FilterBar } from './FilterBar'
 import {
+  DEFAULT_COLUMN_WIDTH,
+  MIN_COLUMN_WIDTH,
+  ResizeHandle,
+} from './ResizeHandle'
+import {
   ResolvedColumn,
   applyView,
   coerceValue,
@@ -255,6 +260,26 @@ export function Component(props: NodeViewProps) {
     apply(patch)
   }
 
+  // Setting an explicit width always clears fill: a fill column that gets
+  // dragged to a size stops stretching, and the table leaves full-width mode.
+  const setColumnWidth = (columnId: string, width?: number) =>
+    updateColumn(columnId, { width, fill: undefined })
+
+  // Fill mode: the target column stretches to the card edge (full-width
+  // table); its px width is dropped and any previous fill column is cleared.
+  const setColumnFill = (columnId: string) => {
+    if (!table) return
+    apply({
+      columns: table.columns.map((column) =>
+        column.id === columnId
+          ? { ...column, width: undefined, fill: true }
+          : column.fill
+            ? { ...column, fill: undefined }
+            : column,
+      ),
+    })
+  }
+
   const cycleSort = (columnId: string) => {
     if (!table) return
     const current = table.sort
@@ -308,6 +333,20 @@ export function Component(props: NodeViewProps) {
 
   const filteredOut = table.rows.length - viewRows.length
 
+  // The table is exactly as wide as its columns (never-resized ones get a
+  // default width) — unless one column "fills", in which case the table is
+  // full width and that column absorbs the slack (kept from collapsing by
+  // the minWidth guard; the card scrolls instead). +32 = the actions column.
+  const hasFill = resolvedColumns.some((c) => c.fill)
+  const columnsPxTotal =
+    resolvedColumns.reduce(
+      (sum, c) => (c.fill ? sum : sum + (c.width ?? DEFAULT_COLUMN_WIDTH)),
+      0,
+    ) + 32
+  const tableStyle = hasFill
+    ? { minWidth: Math.max(320, columnsPxTotal + MIN_COLUMN_WIDTH) }
+    : { width: columnsPxTotal, minWidth: columnsPxTotal }
+
   return wrap(
     <>
       <div className="data-table__toolbar">
@@ -325,16 +364,26 @@ export function Component(props: NodeViewProps) {
           </Text>
         )}
       </div>
-      <div className="data-table__card">
-        <Table className="data-table__table">
+      <div
+        className="data-table__card"
+        // In shrink mode the card (border + scroll container) hugs the table
+        // instead of spanning the note; wider-than-note tables still scroll.
+        style={hasFill ? undefined : { width: 'fit-content', maxWidth: '100%' }}
+      >
+        <Table className="data-table__table" style={tableStyle}>
           <Table.Thead>
             <Table.Tr>
-              {resolvedColumns.map((column) => (
+              {resolvedColumns.map((column, index) => (
                 <Table.Th
                   key={column.id}
-                  // Explicit per-column width so the data columns share the
-                  // card evenly regardless of cell content.
-                  style={{ width: `${(100 / resolvedColumns.length).toFixed(3)}%` }}
+                  className="data-table__th"
+                  // Fixed layout: every column gets its stored (or default)
+                  // px width; a fill column flexes to the card edge instead.
+                  style={
+                    column.fill
+                      ? undefined
+                      : { width: column.width ?? DEFAULT_COLUMN_WIDTH }
+                  }
                 >
                   <ColumnHeader
                     column={column}
@@ -343,6 +392,14 @@ export function Component(props: NodeViewProps) {
                     onUpdate={(changes) => updateColumn(column.id, changes)}
                     onDelete={() => deleteColumn(column.id)}
                     canDelete={table.columns.length > 1}
+                  />
+                  <ResizeHandle
+                    isLast={index === resolvedColumns.length - 1}
+                    isFill={!!column.fill}
+                    tableHasFill={hasFill}
+                    onCommitWidth={(width) => setColumnWidth(column.id, width)}
+                    onCommitFill={() => setColumnFill(column.id)}
+                    onReset={() => setColumnWidth(column.id, undefined)}
                   />
                 </Table.Th>
               ))}

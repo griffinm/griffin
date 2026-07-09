@@ -2,6 +2,7 @@ import { ComponentType, lazy } from 'react';
 import { NoAuthLayout } from '../layouts/NoAuthLayout';
 import { APP_NAME } from './globals';
 import { AppLayout } from '@/layouts/AppLayout';
+import { PublicLayout } from '@/layouts/PublicLayout';
 
 // Lazy load page components
 const LogInPage = lazy(() => import('../pages/LogInPage').then(module => ({ default: module.LogInPage })));
@@ -17,13 +18,14 @@ const TagsPage = lazy(() => import('@/pages/TagsPage/TagsPage'));
 const QuestionsPage = lazy(() => import('@/pages/QuestionsPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(module => ({ default: module.SettingsPage })))
 const ChatPage = lazy(() => import('@/pages/ChatPage/ChatPage'));
+const SharedNotePage = lazy(() => import('@/pages/SharedNotePage/SharedNotePage'));
 
 function pageTitle(pageName?: string) {
   if (!pageName) return APP_NAME;
   return `${pageName} | ${APP_NAME}`;
 }
 
-export type UrlName = 'login' | 'signup' | 'dashboard' | 'tasks' | 'task' | 'notebooks' | 'notebook' | 'createNote' | 'note' | 'tags' | 'questions' | 'settings' | 'chat' | 'chatConversation';
+export type UrlName = 'login' | 'signup' | 'dashboard' | 'tasks' | 'task' | 'notebooks' | 'notebook' | 'createNote' | 'note' | 'tags' | 'questions' | 'settings' | 'chat' | 'chatConversation' | 'sharedNote';
 
 export interface Url {
   name: UrlName;
@@ -146,6 +148,14 @@ export const urls: Url[] = [
     pageComponent: ChatPage,
     title: pageTitle('AI Chat'),
     layoutComponent: AppLayout
+  },
+  {
+    name: 'sharedNote',
+    path: (token?: string) => token ? `/share/${token}` : '/share/:token',
+    urlTemplate: '/share/:token',
+    pageComponent: SharedNotePage,
+    title: pageTitle('Shared Note'),
+    layoutComponent: PublicLayout
   }
 ];
 

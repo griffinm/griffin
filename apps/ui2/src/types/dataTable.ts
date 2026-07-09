@@ -14,13 +14,22 @@ export interface DataTableColumn {
    * config propagates to every cell that uses it.
    */
   dropdownId?: string;
-  /** Reserved for future column resizing. */
+  /** Column width in px (set by drag-resizing); unset = a default width. */
   width?: number;
+  /**
+   * Stretch to the card's right edge, making the table full width (set by
+   * dragging the last column's edge to the edge of the card; at most one
+   * column has it). Without a fill column the table is exactly as wide as
+   * its columns.
+   */
+  fill?: boolean;
 }
 
 /**
  * Stored value by column type:
- * text -> string, number -> number, date -> ISO string, select -> string.
+ * text -> TipTap HTML string (rich text: markdown marks, lists, note links;
+ * cells written before rich text may hold plain strings, which stay valid),
+ * number -> number, date -> ISO string, select -> string.
  */
 export type CellValue = string | number | null;
 

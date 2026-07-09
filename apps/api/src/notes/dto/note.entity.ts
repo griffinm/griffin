@@ -56,6 +56,13 @@ export class NoteEntity {
   @Expose()
   pinnedAt?: Date | null;
 
+  // Present when the note is publicly shared; the token is the public URL slug.
+  // Returned to the owner so the editor can show share state / build the link.
+  @IsString()
+  @IsOptional()
+  @Expose()
+  shareToken?: string | null;
+
   @IsArray()
   @IsOptional()
   @Expose()

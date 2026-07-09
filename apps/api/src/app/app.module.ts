@@ -19,6 +19,7 @@ import { LlmModule } from '../llm/llm.module';
 import { QueueModule } from '../queue/queue.module';
 import { DropdownsModule } from '../dropdowns/dropdowns.module';
 import { DataTablesModule } from '../data-tables/data-tables.module';
+import { ShareModule } from '../share/share.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { DataTablesModule } from '../data-tables/data-tables.module';
     LlmModule,
     DropdownsModule,
     DataTablesModule,
+    ShareModule,
   ],
   controllers: [AppController],
   providers: [AppService, AppLoggerMiddleware],

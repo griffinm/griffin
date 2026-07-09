@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { Anchor, Breadcrumbs, Center, Loader, Text, Menu, ActionIcon, Switch } from '@mantine/core';
-import { IconChevronRight, IconDots, IconTrash, IconCopy, IconFolderSymlink } from '@tabler/icons-react';
+import { IconChevronRight, IconDots, IconTrash, IconCopy, IconFolderSymlink, IconShare } from '@tabler/icons-react';
 import { useNote, useUpdateNote, useDeleteNote } from '@/hooks/useNotes';
 import { useNotebooks } from '@/hooks/useNotebooks';
 import { getNotebookPath } from '@/utils/notebookPath';
@@ -9,6 +9,7 @@ import { useCallback, useRef, useState, useEffect } from 'react';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import { ConfirmationModal } from '../NoteTree/ConfirmationModal';
 import { MoveNoteModal } from './MoveNoteModal';
+import { ShareNoteModal } from './ShareNoteModal';
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
 import { TagManager } from '@/components/TagManager/TagManager';
@@ -35,6 +36,7 @@ export function NoteView() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [deleteModalOpened, setDeleteModalOpened] = useState(false);
   const [moveModalOpened, setMoveModalOpened] = useState(false);
+  const [shareModalOpened, setShareModalOpened] = useState(false);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -382,6 +384,12 @@ export function NoteView() {
               <Menu.Item leftSection={<IconCopy size={16} />}>
                 Duplicate note
               </Menu.Item>
+              <Menu.Item
+                leftSection={<IconShare size={16} />}
+                onClick={() => setShareModalOpened(true)}
+              >
+                {note.shareToken ? 'Manage share link' : 'Share note'}
+              </Menu.Item>
               <Menu.Divider />
               <Menu.Item
                 color="red"
@@ -417,6 +425,12 @@ export function NoteView() {
         onClose={() => setMoveModalOpened(false)}
         onSelectNotebook={handleMoveNote}
         currentNotebookId={note.notebookId}
+      />
+
+      <ShareNoteModal
+        opened={shareModalOpened}
+        onClose={() => setShareModalOpened(false)}
+        note={note}
       />
 
       <ConfirmationModal
