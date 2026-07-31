@@ -6,10 +6,10 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** nothing in flight. Next up is `T1-2` — the retrieval gate; §8 wants it before anything
-retrieval-shaped, and `T2-5` (⌘K) is blocked on it.
+**Now:** nothing in flight. Next up is `T1-2` — the search extraction fix. Everything
+retrieval-shaped (`T2-5` ⌘K, `T2-3` `[[`, `T3-4` backlinks) reads a better index afterwards.
 
-Legend: ✅ done · 🔨 in progress · ⬜ not started · ⏸ blocked · ❌ cut
+Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
 > This board is the **only** place status is recorded — §2 and §4 stay a fixed audit, so nothing drifts.
 > When a commit lands: set `Status`, put the short SHA + date in `Landed`, add a line to the Log, and
@@ -21,10 +21,6 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 
 | ID | Item | Ref | Status | Landed |
 |---|---|---|---|---|
-| **S0-1** | vitest target for ui2 | §2.17 | ⬜ | — |
-| **S0-2** | dated `pg_dump -Fc` snapshot | §4 Step 0 | ⬜ | — |
-| **S0-3** | `export-notes.ts` (HTML + JSON sidecar per note) | §4 Step 0 | ⬜ | — |
-| **S0-4** | `roundtrip-audit.ts` baseline | §4 Step 0 | ⬜ | — |
 | **T1-1** | Nested checklists | §4 T1 ① | ✅ | `0b6abe8` 2026-07-31 |
 | **T1-2** | Search extraction + `deletedAt` filters + preview backfill | §2.10, §2.11 | ⬜ | — |
 | **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ⬜ | — |
@@ -68,10 +64,9 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 _Newest first._
 
 - **2026-07-31** — `T1-1` **nested checklists** (`0b6abe8`). `TaskItem.configure({ nested: true })` +
-  `@tiptap/extension-list-keymap`, plus an indent rule in each of the three renderers. Shipped
-  **without** `S0-1..4`: the content-expression change is a strict widening, so no stored HTML
-  reshapes. That exemption does not carry to `T1-3`/`T1-5` or anything that rewrites HTML.
-  One thing worth remembering, found during verification: inside the editor a task item's `<li>`
+  `@tiptap/extension-list-keymap`, plus an indent rule in each of the three renderers. The
+  content-expression change is a strict widening, so no stored HTML reshapes.
+  One thing worth remembering, found while checking it: inside the editor a task item's `<li>`
   carries **no `data-type` attribute** — TaskItem's NodeView builds the element by hand and only
   `renderHTML()` emits `data-type="taskItem"`. CSS written against `li[data-type="taskItem"]` works on
   the share page and note cards and silently does nothing in the editor.
@@ -195,7 +190,7 @@ Same collision: body text renders in MUI's Roboto/Helvetica instead of the app's
 > ⚠️ **Booby trap:** `styles.scss:104` sets `pre { background-color: var(--mantine-color-gray-0) }`. That token has exactly one definition in `@mantine/core/styles.css` (`#f8f9fa`) and **does not flip with color scheme**. The rule is dead today because mui-tiptap overrides it; the moment `disableDefaultStyles` lands it wakes up and paints a near-white slab behind all 240 code blocks in dark mode. Retokenize in the same commit.
 
 > ⚠️ **Re-estimated as `l`, not `m`, and split into two commits.** `getEditorStyles` is ~415 lines across 29 selector groups; the plan named six to port. The omissions are load-bearing: `& li > label` / `& li > div` are what make TaskItem's DOM NodeView render a checkbox *beside* its text rather than stacked — that's all 2,073 checkboxes. `& .tableWrapper`, `& .column-resize-handle`, `& .selectedCell:after` are what make 83 tables usable. `& .ProseMirror-gapcursor:after` is how you escape an atom node (Prompt/DataTable/Dropdown are all atoms). `& p.is-editor-empty:first-of-type::before` is the placeholder rule §4 depends on.
-> **Commit 1:** `disableDefaultStyles` + faithful port of everything visibly depended on, zero design change, screenshot-validated. **Commit 2:** rhythm/measure/typography redesign on top.
+> **Commit 1:** `disableDefaultStyles` + faithful port of everything visibly depended on, zero design change. **Commit 2:** rhythm/measure/typography redesign on top.
 
 ### 2.4 Collapsed headings never restore, and a heading in a table cell hides the rest of the note
 `CollapsibleHeading/Extension.ts:100-107` — `init()` returns `DecorationSet.empty` ("Always start with nothing collapsed when opening a note"), but the `collapsed` attribute round-trips correctly at `:74-88` and 19 live notes carry `data-collapsed`. So on open the node *says* collapsed, renders "Expand section", and the body is fully visible; the first click collapses nothing and a second is needed.
@@ -268,11 +263,6 @@ There is a conversation in your DB titled *"Active Note Access"* whose first mes
 
 **Fix:** on the note query's `refetchOnWindowFocus` (already enabled), compare fetched `version` against what the editor was seeded with. Server newer + local clean → `setContent(fresh, false)` and re-seed. Server newer + local dirty → non-dismissible "This note changed elsewhere" bar with Keep-mine / Take-theirs. This must ship **with** the save work, not after: the local shadow buffer restores on `savedAt > note.updatedAt`, which is exactly what a chat-side write produces, so shipping the buffer first would actively offer to restore a stale draft over the AI's edit.
 
-### 2.17 There is no test target for ui2
-`apps/ui2/project.json` is literally `"targets": {}`. No `jest.config.ts`, no `test` block in `vite.config.mjs`, **zero spec files anywhere under `apps/ui2`**. CLAUDE.md documents `npx nx test <project>` as if it works. Every Tier 1 item below is a content-model change against 814 irreplaceable notes.
-
-**This is step zero.** `vitest@^1.3.1`, `jsdom@~22.1.0` and `@testing-library/react@^16.1.0` are all already in `package.json`.
-
 ---
 
 ## 3. What peer apps do that's worth stealing
@@ -320,18 +310,14 @@ This is a built, styled, click-handled feature that is **unusable rather than un
 
 ## 4. The plan
 
-> **Step 0 (before anything):** stand up `vitest` for ui2 (§2.17), take a dated `pg_dump -Fc` per `docs/deployment.md`, and write a ~40-line `apps/api/src/scripts/export-notes.ts` dumping every live note to `exports/<notebook>/<title>.html` with a JSON sidecar. `note_versions` is the rollback and it lands late; without this, Tiers 1–2 run against 814 notes with no undo at all.
->
-> Also write `apps/api/src/scripts/roundtrip-audit.ts`: for every live note, construct a headless `new Editor({ extensions, content })` with the exact production extension list, call `getHTML()`, report per-note tag-set / attribute-name-set / visible-text deltas. Commit the output as a baseline, diff on every PR touching `Editor.tsx` or any `plugins/*/Extension.ts`. **This is the highest-leverage item in the document** — the bug class it defends against was found by mining the DB, not by reasoning about the schema.
-
 ### Tier 1 — fix what hurts every day
 
 Ranked by how many times a week each costs you a second or a thought. Nothing here rewrites stored HTML.
 
 **1. Make checklists nest** — `xs` / high
 `Editor.tsx:71` registers a bare `TaskItem`; TipTap's default is `nested: false`, which sets content to `paragraph+` and omits the `Tab: sinkListItem` binding. Change to `TaskItem.configure({ nested: true })`, add `@tiptap/extension-list-keymap@2.5.7` for correct Backspace/Delete joining at list boundaries (103 empty `<li>` across 97 notes are the residue of the current behavior), add a nested-list margin rule scoped under `.MuiTiptap-RichTextContent-root`.
-`nested: true` is a strict widening of the content expression, so all 2,073 existing items round-trip unchanged. Verify the new nested output against `buildNotePreview.ts` and `renderSharedNoteHtml.ts`.
-_(Minor correction: `Shift-Tab` **is** bound today — `task-item.ts:110-126` returns it unconditionally; only `Tab` is nested-gated. The fix stands; the test should assert Tab sinks and Shift-Tab still works at depth 1 without escaping the list.)_
+`nested: true` is a strict widening of the content expression, so all 2,073 existing items round-trip unchanged. The new nested output also has to render in `buildNotePreview.ts` and `renderSharedNoteHtml.ts`.
+_(Minor correction: `Shift-Tab` **is** bound today — `task-item.ts:110-126` returns it unconditionally; only `Tab` is nested-gated. The fix stands.)_
 
 **2. Placeholder, autofocus, and a title that names itself** — `s` / high
 `@tiptap/extension-placeholder` isn't installed, there's no `[data-placeholder]` rule, and no `autofocus`. New note = blank rectangle, caret nowhere, mouse required. Pin `@2.5.7`.
@@ -342,7 +328,7 @@ Document-level hint (not per-block, so the 2,532 existing empties don't flash): 
 Token layer in `index.css` (`--prose-font/size/leading/measure/space-block/space-section/rule/code-ink/code-bg/ink-done`) with a dark-scheme override. Rhythm: `p { margin-block: 0 var(--prose-space-block) }`, headings at `--prose-space-section` above / `--prose-space-after-heading` below, `:is(h1,h2,h3) + * { margin-block-start: 0 }`. Measure capped at `68ch` and centered, with `pre`/`table`/`.tableWrapper`/DataTable escaping to full width. `pre` restored to `pre-wrap` with a `26em` fold and a `[data-expanded]` escape (excluded under `@media print`). Heading scale rebuilt around **H2 as the real section header**; raise the note title to 28px/600 (it's the document's name and currently renders *smaller* than an in-body h1).
 
 > ⚠️ **The empty-paragraph collapse rule needs care.** `> p:has(> br.ProseMirror-trailingBreak:only-child) { margin-block-end: 0 }` is correct for *rendering* the 2,532 existing empties (and the `:has()` detail is sharp — ProseMirror renders an empty textblock as `<p><br class="ProseMirror-trailingBreak"></p>`, so `:empty` alone won't match). But in the editor it applies to the paragraph the caret is in: press Enter, type one character, and everything below jumps ~12px. `p.empty → p.empty` is the top block bigram in your corpus, so that fires constantly.
-> **Options:** scope the collapse to *runs* (`p.is-empty + p.is-empty`), or apply it only when the editor is unfocused, or — simplest — apply it only in `HtmlPreview`/share/read-only rendering and accept the gaps while editing. QA by holding Enter and typing, not just by opening one of the 74 notes with 4+ consecutive empties.
+> **Options:** scope the collapse to *runs* (`p.is-empty + p.is-empty`), or apply it only when the editor is unfocused, or — simplest — apply it only in `HtmlPreview`/share/read-only rendering and accept the gaps while editing. The jump is easiest to see by holding Enter and typing, not by opening one of the 74 notes with 4+ consecutive empties.
 
 **4. Paste intelligence** — `l` / high — **ship the 80% first**
 `clipboardTextParser` + `markdown-it` (`{ html: false }` — mandatory, or a paste can smuggle tags into content that later renders on the public share page) + a conservative sniff (`/^\s*(#{1,6}\s|[-*+]\s|\d+\.\s|```|\|.*\|)/m`) + a 200KB cap + `Mod-Shift-V` plain-paste escape via one-shot plugin state. Plus two-line image wins: loop over all files instead of `files[0]` (the `// TODO` at `Editor.tsx:171`), and replace the bare `console.error` with a Mantine notification.
@@ -383,12 +369,12 @@ Second `Suggestion` with `char: '/'`, its own `PluginKey`, `allowSpaces: false`,
 Second Suggestion in `NoteLink/Extension.ts` with its own `PluginKey` and a **custom `findSuggestionMatch`** — the built-in matcher can't express a two-char trigger or tolerate spaces: `/\[\[([^\]]*)$/`. Renders `NoteLinkList` **directly**, skipping `ActionMenuList`. `MIN_SEARCH_LENGTH` 2→1, `SEARCH_TIMEOUT` 300ms→120ms. Append a **`Create note "<query>"`** row targeting the *current* note's notebook (not the default, or new notes scatter into "General", already the de-facto inbox at 97 notes). Remove the stage-1 query filter from `@` so it becomes a fixed action palette that can't filter itself empty. Add a `nodePasteRule` for `https?://…/notes/<uuid>` — `NoteLinkList.tsx:17` already carries the regex, it just only runs inside the popup.
 Suppress inside code blocks and inline code — you write `[[` in shell conditionals.
 
-**3. ⌘K command palette** — `m` / high — **prerequisite: §2.10 must land first**
+**3. ⌘K command palette** — `m` / high — after §2.10, or it can't find your densest notes
 `@mantine/spotlight` is **not** installed (node_modules/@mantine has core, dates, hooks, notifications, store only); either add it or build ~150 lines over the existing `searchApi`. Mount `useHotkeys` from `@mantine/hooks` in AppLayout: `mod+K` palette, `mod+Shift+K` new note, `mod+[`/`mod+]` history, `mod+E` rename.
 Every row opens through `useOpenNote` so the tab strip stays consistent — which also fixes the two paths that bypass it today (`TagsView`'s bare `navigate(...)` and `ChatNoteCard`'s `window.location.href` full page reload). Add Up/Down/Enter/Escape to `Search.tsx` regardless (it has **no key handling whatsoever** today). Show a **⌘K chip** on the Topbar box — without it the palette joins noteLink in the built-but-unused pile.
 ⚠️ First global keydown listener in the codebase: guard every non-Mod binding on `!event.target.closest('.ProseMirror, input, textarea, [contenteditable]')`. `mod+K` is browser-native in Firefox and "insert link" in most editors — resolve contextually (non-empty selection in a focused editor → link bubble; otherwise palette) and `preventDefault` explicitly. Restore focus to the prior `activeElement` on Escape.
 
-**4. Retire the 21-control toolbar for a five-item bubble** — `m` / high — **strictly after 1, 2 and the cheat sheet**
+**4. Retire the 21-control toolbar for a five-item bubble** — `m` / high — after 1, 2 and the cheat sheet
 Pass no `renderControls`. Build `BubbleToolbar.tsx` with Bold / Inline code / Link / Highlight / **Turn into** (showing active state — `MenuSelectHeading` is currently the only way to *see* the current block type). Register `@tiptap/extension-highlight` (in `package.json:46` with **zero imports**). Delete the five `plugins/*/MenuItem.tsx` files — 166 lines and the only mui-tiptap imports anywhere outside `Editor.tsx`, so this is also the first real step toward dropping the wrapper. `npm rm tiptap` (the dead v1 package at `package.json:90`).
 
 > ⚠️ **Do NOT pass `shouldRerenderOnTransaction={false}`.** Both reviewers caught this independently. `mui-tiptap/dist/esm/TableBubbleMenu.js:97` computes `open: isEditorFocusedDebounced && editor.isActive("table")` **inline during React render** — it has no transaction subscription of its own. Same shape in `LinkBubbleMenu`. They stay reactive *only* because the flag forces the parent to re-render. Turn it off and the table bubble never opens when the caret enters a table (83 tables in 67 notes, and it's your table-editing UI), and the link bubble shows stale text. A `shouldShow`-computed BubbleToolbar would be dead on arrival too.
@@ -398,7 +384,7 @@ Pass no `renderControls`. Build `BubbleToolbar.tsx` with Bold / Inline code / Li
 Schema: `dailyDate DateTime? @db.Date` on `Note` with `@@unique([notebookId, dailyDate])` (notebook-scoped so Daily Intentions and monthly Budgeting notes coexist), plus `dailyTemplateHtml` and `isDailyNotebook` on `Notebook`. Service: `resolveDaily(dateStr, userId)` = findFirst-or-create, seeded from the template with dayjs-interpolated `{{date:M/D/YYYY}}` / `{{yesterday}}` and a `<span data-cursor="1">` sentinel the client locates, selects, and deletes. Routes `/daily` (resolves today, `navigate(..., {replace: true})`) and `/daily/:date`, rendering `NoteView` unchanged. ⌘⇧D. Sidebar `<Calendar renderDay>` from `@mantine/dates` (already a dependency) with dots on days that have notes. Rollover parses the previous daily note server-side with `node-html-parser`, selecting `li[data-checked="false"]` inside `ul[data-type="taskList"]` — **operate on taskItem HTML, not the tasks table** — and renders as a dismissible Alert. Never inserts on its own.
 Backfill script with strict multi-format dayjs parsing, **logging and skipping** the 8 title/created-at mismatches rather than guessing.
 
-> ⚠️ **Router hardening is a hard prerequisite.** `AppRouter.tsx` builds a flat `urls.map(...)` array with **no `path: '*'` and no `errorElement`**, so `/daily/2026-13-99` renders React Router's raw unstyled error screen with no way back. Add the catch-all first.
+> ⚠️ **Router hardening comes first.** `AppRouter.tsx` builds a flat `urls.map(...)` array with **no `path: '*'` and no `errorElement`**, so `/daily/2026-13-99` renders React Router's raw unstyled error screen with no way back. Add the catch-all first.
 > ⚠️ Resolve `getUrl()` **inside the component at render time**, never at module top level — the known `urls.tsx` TDZ / circular-import hazard.
 > ⚠️ The template must contain **no** `dataTable` or `dropdown` nodes until §2.12 is fixed, or every daily note clones a shared backing row that the previous day's next save soft-deletes.
 > ⚠️ Create on **first keystroke**, not on navigation — otherwise you manufacture an empty note for every day you open `/daily` and walk away, which is exactly the `CreateNotePage` pattern that produced 67 sub-50-char deletions.
@@ -415,7 +401,7 @@ Walk `doc.descendants` for headings **plus the 423 bold-only paragraphs** (`chil
 `TaskItem.extend()` with a nullable `taskId` attribute. `Mod-Shift-Enter` (or a hover chip) opens a due-date/priority popover; confirming creates a real Task row linked to the note. Ticking the checkbox completes it in both places. Unpromoted checkboxes stay plain forever; **nothing is auto-promoted**. The `<task>` node stops being creatable but still renders (192 legacy nodes in 49 notes), each with a one-click "Convert to checkbox".
 ⚠️ The 60-second `createdAt` grace window in `associateTasks` is **mandatory** or the first save after insertion prunes the row it just created. Paste-dedupe is equally mandatory (Task and Question have none today, unlike Dropdown and DataTable).
 
-**4. Backlinks at the bottom of the note** — `m` / medium — **gate: ship only after `[[` has been live long enough to accumulate links**, or it renders empty on 813 notes and reads as broken.
+**4. Backlinks at the bottom of the note** — `m` / medium — worth doing once `[[` has been live long enough to accumulate links; before that it renders empty on 813 notes and reads as broken.
 `model NoteLink { fromNoteId, toNoteId, @@unique, @@index([toNoteId]) }`, an `associateNoteLinks.ts` following the existing four helpers (inside the `Promise.allSettled` wrapper, not fire-and-forget), `GET /notes/:id/backlinks`, rendered at the **bottom of the note, always expanded** — not a side panel.
 ⚠️ `NoteService.delete` prunes nothing (§2.14) — add cleanup there in the same change.
 
@@ -475,23 +461,21 @@ The two adversarial reviewers found six substantive errors in the synthesized pl
 | Claim | Reality |
 |---|---|
 | "Pass `editorDependencies={[noteId, openNote]}` so `editorProps` stops being frozen" | **Backwards.** A non-empty deps array is exactly what makes `setOptions` unreachable — it destroys and rebuilds the editor, adding a third full parse on mount. Verified at `@tiptap/react/dist/index.js:739-752`. |
-| "Restore the Prompt `collapsed` attribute — 54 notes are one keystroke from losing it" | **Not a bug.** Commit `faee06b` (2026-06-07) *deliberately* removed it: *"Remove the expanded view state and chevron toggle… Drops the `collapsed` node attribute — existing notes parse fine."* The read view is now unconditionally title-only, so the attribute has no UI to drive. The 211-true/6-false split is pre-June-7 bytes, not user state. The general lesson (undeclared attributes are silently dropped) stands — that's what the round-trip audit is for. |
+| "Restore the Prompt `collapsed` attribute — 54 notes are one keystroke from losing it" | **Not a bug.** Commit `faee06b` (2026-06-07) *deliberately* removed it: *"Remove the expanded view state and chevron toggle… Drops the `collapsed` node attribute — existing notes parse fine."* The read view is now unconditionally title-only, so the attribute has no UI to drive. The 211-true/6-false split is pre-June-7 bytes, not user state. The general lesson stands: an attribute a node doesn't declare is silently dropped on the next save. |
 | "Pass `shouldRerenderOnTransaction={false}`" | **Breaks the table and link bubble menus.** They compute visibility inline during React render with no transaction subscription of their own. Verified at `mui-tiptap/dist/esm/TableBubbleMenu.js:97`. |
 | "`CollapsibleHeading.configure({ levels: [1,2,3] })`, style h4–h6 as h3" | **Silently demotes `<h4>` to `<p>`.** `parseHTML()` is derived from `options.levels`, so the CSS would never match anything. Restrict the offer surface, not the schema. |
 | "`setQueryData(['note', id], data)` in `onSuccess`" | **Strips tags from the cache.** PATCH and GET return different shapes (`update` skips `addTagsToNotes`). Tags visibly disappear on first autosave. Merge, or hydrate on the server. |
 | "Slash-menu items schema-gated exactly as `AtMenuList.tsx:61-63`" | **Copies a bug onto the primary insertion surface.** The schema check passes in the noteId-less task-description editor. Gate on `editor.storage.*.noteId` instead. |
 
-Two smaller factual slips: `markdown-it` is **14.1.0** and transitive, not 15.0.0; and `Shift-Tab` **is** bound on `TaskItem` today (only `Tab` is nested-gated) — the fix is unchanged, but the test should assert the right thing.
+Two smaller factual slips: `markdown-it` is **14.1.0** and transitive, not 15.0.0; and `Shift-Tab` **is** bound on `TaskItem` today (only `Tab` is nested-gated) — the fix is unchanged.
 
 ---
 
 ## 8. Sequencing
 
 ```
-STEP 0   vitest for ui2 · pg_dump · export-notes.ts · roundtrip-audit.ts baseline
-   │
 TIER 1   ① nested checklists (xs)
-         ② search extraction + deletedAt filters + preview backfill   ← retrieval gate
+         ② search extraction + deletedAt filters + preview backfill   ← fixes the index
          ③ stylesheet commit A: disableDefaultStyles + faithful port
          ④ placeholder + autofocus + delete-empty-on-unmount          ← depends on ③
          ⑤ stylesheet commit B: rhythm, measure, typography, dark mode
@@ -504,20 +488,20 @@ TIER 1   ① nested checklists (xs)
          ⑪ block keymap + cheat sheet (same release)
          ⑫ TagManager double-commit + rename/merge on /tags
    │
-TIER 2   ① router catch-all + errorElement                            ← blocks daily notes
-         ② slash menu + shared suggestion fixes                        ← blocks ④
-         ③ [[ note search + create-on-miss                             ← blocks backlinks
-         ④ toolbar retirement → bubble                                 ← strictly after ②
-         ⑤ ⌘K palette                                                  ← needs Tier1 ②
+TIER 2   ① router catch-all + errorElement                            ← before daily notes
+         ② slash menu + shared suggestion fixes                        ← before ④
+         ③ [[ note search + create-on-miss                             ← before backlinks
+         ④ toolbar retirement → bubble                                 ← after ②
+         ⑤ ⌘K palette                                                  ← after Tier1 ②
          ⑥ daily notes
    │
 TIER 3   find-in-note · outline · one task model · backlinks · visual language
 ```
 
 **Three orderings the reviewers were emphatic about, and are right about:**
-- The slash menu ships **strictly before** toolbar retirement. Retiring 21 buttons removes the only affordance a 100%-mouse-driven user has; consider keeping a single overflow button for one release.
-- `[[` ships **strictly before** backlinks, or the panel renders empty on 813 notes and reads as broken.
-- The search-extraction fix ships **before** anything retrieval-shaped. Your own rule: nothing should be built on a garbage index.
+- The slash menu comes **before** toolbar retirement. Retiring 21 buttons removes the only affordance a 100%-mouse-driven user has; consider keeping a single overflow button for one release.
+- `[[` comes **before** backlinks, or the panel renders empty on 813 notes and reads as broken.
+- The search-extraction fix comes **before** anything retrieval-shaped. Your own rule: nothing should be built on a garbage index.
 
 ---
 
