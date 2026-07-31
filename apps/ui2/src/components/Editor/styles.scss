@@ -24,7 +24,7 @@
   // list instead, which also keeps this above mui-tiptap's emotion specificity.
   ul[data-type="taskList"] li > div > ul[data-type="taskList"] {
     list-style: none;
-    margin-left: 1.5em;
+    margin-left: 0.75em;
     padding-left: 0;
   }
 }
