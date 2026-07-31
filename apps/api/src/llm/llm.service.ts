@@ -15,7 +15,7 @@ import { HumanMessage, AIMessage, SystemMessage, ToolMessage } from '@langchain/
 import { ConversationItemRole, ConversationStatus } from '@prisma/client';
 import { LLM_QUEUE } from '../queue/queue.module';
 import { LlmMessageJobData } from './llm.processor';
-import { parse } from 'node-html-parser';
+import { extractNoteText } from '../notes/extractNoteText';
 
 // Configuration constants
 const MAX_TOOL_ITERATIONS = 5;
@@ -25,15 +25,19 @@ const MAX_ATTACHED_NOTE_CHARS = 6000; // cap each attached note's text in contex
 
 /**
  * Convert a note's TipTap HTML into readable plain text for LLM context,
- * truncated to a sane length. `structuredText` preserves block-level line
- * breaks so lists/paragraphs stay legible.
+ * truncated to a sane length.
+ *
+ * Shares `extractNoteText` with the search index, so the chat can now read the
+ * ~12% of the corpus that lives in `<prompt>` and `<question>` attributes —
+ * a bare `structuredText` walk skips it, since those nodes are atoms with no
+ * child text. Truncation stays here: search wants the whole document, the LLM
+ * wants a budget.
  */
 function noteHtmlToText(
   html: string | null | undefined,
   maxChars = MAX_ATTACHED_NOTE_CHARS,
 ): string {
-  if (!html) return '';
-  const text = parse(html).structuredText.replace(/\n{3,}/g, '\n\n').trim();
+  const text = extractNoteText(html);
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 

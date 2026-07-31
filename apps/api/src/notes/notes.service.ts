@@ -118,6 +118,7 @@ export class NoteService {
     const note = await this.prisma.note.findFirst({
       where: {
         id,
+        deletedAt: null,
         notebook: {
           user: { id: userId },
         },
@@ -134,10 +135,14 @@ export class NoteService {
   async update(id: string, data: UpdateDto, userId: string) {
     this.logger.debug(`Updating note ${id.substring(0, 7)} for user ${userId.substring(0, 7)}`);
 
-    // First verify the note belongs to the user
+    // First verify the note belongs to the user and is not deleted. Without the
+    // deletedAt check, an autosave debounce firing after a delete PATCHes the
+    // tombstone and re-indexes it — which is how soft-deleted notes kept
+    // reappearing in search.
     const existingNote = await this.prisma.note.findFirst({
       where: {
         id,
+        deletedAt: null,
         notebook: {
           user: { id: userId },
         },
@@ -145,7 +150,7 @@ export class NoteService {
     });
 
     if (!existingNote) {
-      throw new Error('Note not found or access denied');
+      throw new NotFoundException('Note not found or access denied');
     }
 
     // If moving to a new notebook, verify the target notebook belongs to the user
@@ -219,16 +224,24 @@ export class NoteService {
   async delete(id: string, userId: string) {
     this.logger.debug(`Deleting note ${id.substring(0, 7)} for user ${userId.substring(0, 7)}`);
 
-    this.searchService.removeNote(id);
-
-    return await this.prisma.note.update({
-      where: { id, notebook: { user: { id: userId } } },
+    // deletedAt in the where makes a second delete a 404 rather than silently
+    // re-stamping the tombstone.
+    const deleted = await this.prisma.note.update({
+      where: { id, deletedAt: null, notebook: { user: { id: userId } } },
       data: {
         deletedAt: new Date(),
         // Kill any public share link when the note is deleted.
         shareToken: null,
       },
+    }).catch(() => {
+      throw new NotFoundException('Note not found or access denied');
     });
+
+    // After the write, not before: removing the document first left a window
+    // where an in-flight PATCH could re-index the note we were deleting.
+    this.searchService.removeNote(id);
+
+    return deleted;
   }
 
   /**
@@ -253,7 +266,7 @@ export class NoteService {
   /** Revoke public sharing for a note the user owns (the public URL stops working). */
   async disableShare(id: string, userId: string) {
     const note = await this.prisma.note.findFirst({
-      where: { id, notebook: { user: { id: userId } } },
+      where: { id, deletedAt: null, notebook: { user: { id: userId } } },
     });
     if (!note) {
       throw new NotFoundException('Note not found or access denied');

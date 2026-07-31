@@ -6,11 +6,10 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** `T2-4` — toolbar retirement — is implemented on the `editing` branch, **not yet
-committed**. It was taken **out of order, ahead of `T2-2`**, which §8 warns against; see the
-Log entry for the exception and what it costs. After it, the queue resumes at `T1-2` — the
-search extraction fix. Everything retrieval-shaped (`T2-5` ⌘K, `T2-3` `[[`, `T3-4` backlinks)
-reads a better index afterwards.
+**Now:** `T1-2` — search extraction, `deletedAt` filters, previews and the `U-2` repair — is
+implemented on the `editing` branch, **not yet committed**. Its data half has already been run
+against **both** the local DB and **production** (see the Log for exactly what was written and
+the post-deploy step that is still outstanding). Next up is `T1-3` — stylesheet commit A.
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
@@ -25,7 +24,7 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 | ID | Item | Ref | Status | Landed |
 |---|---|---|---|---|
 | **T1-1** | Nested checklists | §4 T1 ① | ✅ | `0b6abe8` 2026-07-31 |
-| **T1-2** | Search extraction + `deletedAt` filters + preview backfill | §2.10, §2.11 | ⬜ | — |
+| **T1-2** | Search extraction + `deletedAt` filters + preview backfill (+ `U-2` repair) | §2.10, §2.11 | 🔨 | uncommitted; data run on local **and prod** |
 | **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ⬜ | — |
 | **T1-4** | Placeholder + autofocus + delete-empty-on-unmount | §4 T1 ② | ⬜ | — |
 | **T1-5** | Stylesheet commit B — rhythm, measure, typography, dark mode | §4 T1 ③ | ⬜ | — |
@@ -39,7 +38,7 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 | **T2-1** | Router catch-all + `errorElement` | §4 T2 ⑤ | ⬜ | — |
 | **T2-2** | `/` command menu + shared suggestion fixes | §4 T2 ① | ⬜ | — |
 | **T2-3** | `[[` note search + create-on-miss | §4 T2 ② | ⬜ | — |
-| **T2-4** | Toolbar retirement → bubble menu (+ Insert menu; covers `U-1`) | §4 T2 ④ | 🔨 | uncommitted |
+| **T2-4** | Toolbar retirement → bubble menu (+ Insert menu; covers `U-1`) | §4 T2 ④ | ✅ | `0760172` 2026-07-31 |
 | **T2-5** | ⌘K command palette | §4 T2 ③ | ⬜ | — |
 | **T2-6** | Daily notes as a resolve-or-create route | §4 T2 ⑤ | ⬜ | — |
 | **T3-1** | Find-in-note on ⌘F | §4 T3 ① | ⬜ | — |
@@ -54,8 +53,8 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 | ID | Bug | Ref | Status | Landed |
 |---|---|---|---|---|
-| **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | 🔨 folded into T2-4 | uncommitted |
-| **U-2** | Question nodes never read their row back — 20 of 56 answers already wiped (needs a repair script **before** any change that re-saves those notes) | §2.5 | ⬜ | — |
+| **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | ✅ via T2-4 | `0760172` 2026-07-31 |
+| **U-2** | Question nodes never read their row back | §2.5 | 🔨 data repaired (local + prod); **component fix still open** | uncommitted |
 | **U-3** | The `qq` input rule eats two characters, repeatedly | §2.6 | ⬜ | — |
 | **U-4** | Copying a DataTable/Dropdown shares one backing row — **blocks templates, duplicate-note, and daily notes (T2-6)** | §2.12 | ⬜ | — |
 | **U-5** | Editor-created tasks never linked to their note; all 1,013 due dates fabricated | §2.13 | ⬜ partly via T3-3 | — |
@@ -66,7 +65,44 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 _Newest first._
 
-- **2026-07-31** — `T2-4` **toolbar retirement**, implemented, uncommitted. `renderControls`
+- **2026-07-31** — `T1-2` **search extraction + filters + previews + the `U-2` repair**,
+  implemented, uncommitted. One `extractNoteText` helper (`apps/api/src/notes/`) replaced three
+  divergent implementations — and `addObject`'s note branch, the path behind `GET /search/rebuild`,
+  turned out to do **no stripping at all**, so the two rebuild paths had been producing different
+  indexes. `search/indexDocuments.ts` now owns both the `where` clauses and the document shapes.
+  Measured on the real corpus: **+226,568 indexed chars (+20.6%)**, and a subsequence check proved
+  **0 of 814 notes lose a single meaningful character** versus the old regex — the 618 that got
+  *shorter* are whitespace collapse and entity decoding.
+  Collections: notes 900→**814**, tasks 1080→**1013**, tags 52→**31**, questions 60→60.
+  Previews: `preview IS NULL` 757→**41** (the rest are genuinely textless), max preview
+  20,219→**2,359** bytes via a byte cap, and `<prompt>`/`<question>` now render their attribute text
+  instead of bare markup.
+  `U-2`: 20 answers across 13 notes restored — though **18 of the 20 were the literal string
+  `blerg`**; only two were real content. The count overstated the stakes.
+  ⚠️ **Run against production as well as locally**, at Griffin's direction: prod DB is repaired and
+  backfilled, dumps taken first (`~/notes-pre-T1-2-*.sql`, `~/notes_production-pre-T1-2-*.dump`).
+  **Prod's Typesense index is deliberately NOT rebuilt** — the deployed API still runs the old
+  extraction, so a rebuild now would re-index the corpus wrongly. See docs/deployment.md.
+  Three things worth remembering:
+  **① `prisma.note.update` would have reset every timestamp in the corpus.** `notes` has no trigger
+  and no column default on `updated_at`, so Prisma's `@updatedAt` is its only writer — and the
+  pre-existing `backfill-note-previews.ts` used it. Running it as written would have stamped
+  `updated_at = now()` on all 814 notes and destroyed the recency ordering behind `recentNotes`, the
+  notebook grid and every "N days ago", unrecoverably. Both scripts now write via `$executeRaw`, and
+  an `updated_at` md5 fingerprint is checked before and after; it came back byte-identical on both
+  databases.
+  **② `node-html-parser`'s `setAttribute` corrupts attributes you never touched.** It re-serializes
+  the element's whole `rawAttrs` through a `JSON.stringify`-based quoter that deletes backslashes and
+  doesn't escape `&`. Reproduced: setting only `questionanswer` turned a sibling `questioncontent` of
+  `C:\tmp` into `C:<TAB>mp`. The repair therefore parses only to *read* and splices bytes to *write*,
+  which also keeps `questionid` first by construction — load-bearing, since `associateQuestions`
+  matches `/<question\squestionid="…"/` and has no grace window.
+  **③ Decoding entities put raw `<` into the index for the first time**, and three UI sites render
+  search snippets with `dangerouslySetInnerHTML`. `buildNoteDocument` re-escapes `content` (but not
+  `title`, which renders as a React text child); verified in the browser that a prompt body
+  containing `<img src=x onerror=alert(1)>` shows literally and executes nothing.
+
+- **2026-07-31** — `T2-4` **toolbar retirement** (`0760172`). `renderControls`
   dropped entirely (with no `controls`, `RichTextField` renders no MenuBar at all), the five
   `plugins/*/MenuItem.tsx` deleted, `npm rm tiptap`, `@tiptap/extension-highlight` registered,
   and the dead `.MuiOutlinedInput-notchedOutline` rule removed. `Editor.tsx` is now the only

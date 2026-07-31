@@ -8,6 +8,7 @@
     "prisma:studio": "cd apps/api && npx prisma studio",
     "refresh-typesense": "tsx apps/api/src/scripts/refresh-typesense.ts",
     "backfill-note-previews": "tsx apps/api/src/scripts/backfill-note-previews.ts",
+    "repair-question-answers": "tsx apps/api/src/scripts/repair-question-answers.ts",
     "dev": "NODE_ENV=development npx run-many -t serve --configuration=development",
     "prod": "nx run api:serve:production",
     "docker:api": "docker exec -it griffin-api"

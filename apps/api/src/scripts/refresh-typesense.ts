@@ -1,8 +1,62 @@
 import { PrismaClient } from "@prisma/client";
-import Typesense from "typesense";
+import Typesense, { Client } from "typesense";
 import { config } from "dotenv";
 import { existsSync } from "fs";
 import { noteSchema, taskSchema, tagSchema, questionSchema } from "../search/schemas";
+import {
+  buildNoteDocument,
+  buildQuestionDocument,
+  buildTagDocument,
+  buildTaskDocument,
+  isNoteIndexable,
+  noteIndexInclude,
+  noteIndexWhere,
+  questionIndexWhere,
+  tagIndexWhere,
+  taskIndexWhere,
+} from "../search/indexDocuments";
+
+/**
+ * Documents per import call. Serial per-document upserts meant ~2,100 HTTP
+ * round-trips for a full rebuild.
+ */
+const IMPORT_CHUNK_SIZE = 200;
+
+/**
+ * Bulk-upsert in chunks. `import()` reports per-document failures instead of
+ * throwing, so this is where index write errors become visible at all.
+ * Returns the number of documents that failed.
+ */
+const importAll = async (
+  typesenseClient: Client,
+  collectionName: string,
+  documents: object[],
+): Promise<number> => {
+  let failed = 0;
+
+  for (let i = 0; i < documents.length; i += IMPORT_CHUNK_SIZE) {
+    const chunk = documents.slice(i, i + IMPORT_CHUNK_SIZE);
+    try {
+      const results = await typesenseClient
+        .collections(collectionName)
+        .documents()
+        .import(chunk, { action: 'upsert' });
+
+      for (const result of results as { success: boolean; error?: string }[]) {
+        if (!result.success) {
+          failed++;
+          console.error(`Failed to index a ${collectionName} document: ${result.error}`);
+        }
+      }
+    } catch (error) {
+      failed += chunk.length;
+      console.error(`Failed to import ${chunk.length} ${collectionName} documents:`, error);
+    }
+  }
+
+  console.log(`Indexed ${documents.length - failed}/${documents.length} ${collectionName}`);
+  return failed;
+};
 
 // Load environment variables - try .env.local first, then .env, or use existing env vars
 if (existsSync('.env.local')) {
@@ -88,109 +142,68 @@ const main = async () => {
     await typesenseClient.collections().create(questionSchema);
     console.log('Created questions collection');
 
-    // Get all notes from database
-    const notes = await prisma.note.findMany();
+    // Notes. `include` rather than a findUnique per note — that was ~900 extra
+    // queries. Notes with no searchable text get no document.
+    const notes = await prisma.note.findMany({
+      where: noteIndexWhere,
+      include: noteIndexInclude,
+    });
     console.log(`Found ${notes.length} notes in database`);
-    
-    // Refresh Typesense index with all notes
-    for (const note of notes) {
-      // Get the userId for each note from the notebook
-      const notebook = await prisma.notebook.findUnique({
-        where: { id: note.notebookId },
-        select: { userId: true }
-      });
-      
-      if (notebook) {
-        // Add note to Typesense index
-        const content = (note.content || '')
-          .replace(/<p>/gm, ' ')
-          .replace(/<br>/gm, ' ')
-          .replace(/<[^>]*>?/gm, '')
-          .replace(/&nbsp;/gm, ' ');
+    const noteDocs = notes
+      .map((note) => buildNoteDocument(note, note.notebook.userId))
+      .filter(isNoteIndexable);
+    let failed = await importAll(typesenseClient, 'notes', noteDocs);
 
-        await typesenseClient.collections("notes").documents().upsert({
-          title: note.title || '',
-          content,
-          id: note.id,
-          userId: notebook.userId,
-          notebookId: note.notebookId,
-        });
-
-        console.log(`Added note ${note.id.substring(0, 7)} to search index`);
-      }
-    }
-    
-    // Get all tasks from database
-    const tasks = await prisma.task.findMany();
+    const tasks = await prisma.task.findMany({ where: taskIndexWhere });
     console.log(`Found ${tasks.length} tasks in database`);
-    
-    // Refresh Typesense index with all tasks
-    for (const task of tasks) {
-      const taskDoc: any = {
-        id: task.id,
-        userId: task.userId,
-        title: task.title,
-        description: task.description || '',
-        status: task.status,
-        priority: task.priority,
-      };
-      
-      // Only include dueDate if it exists
-      if (task.dueDate) {
-        taskDoc.dueDate = Math.floor(task.dueDate.getTime() / 1000);
-      }
-      
-      await typesenseClient.collections("tasks").documents().upsert(taskDoc);
-      console.log(`Added task ${task.id.substring(0, 7)} to search index`);
-    }
-    
-    // Get all tags from database
-    const tags = await prisma.tag.findMany();
-    console.log(`Found ${tags.length} tags in database`);
-    
-    // Refresh Typesense index with all tags
-    for (const tag of tags) {
-      await typesenseClient.collections("tags").documents().upsert({
-        id: tag.id,
-        userId: tag.userId,
-        name: tag.name,
-      });
-      console.log(`Added tag ${tag.id.substring(0, 7)} to search index`);
-    }
+    failed += await importAll(
+      typesenseClient,
+      'tasks',
+      tasks.map((task) => buildTaskDocument(task, task.userId)),
+    );
 
-    // Get all questions from database (excluding deleted)
+    const tags = await prisma.tag.findMany({ where: tagIndexWhere });
+    console.log(`Found ${tags.length} tags in database`);
+    failed += await importAll(
+      typesenseClient,
+      'tags',
+      tags.map((tag) => buildTagDocument(tag, tag.userId)),
+    );
+
     const questions = await prisma.question.findMany({
-      where: {
-        deletedAt: null,
-        note: {
-          deletedAt: null,
-        },
-      },
+      where: questionIndexWhere,
     });
     console.log(`Found ${questions.length} questions in database`);
-
-    // Refresh Typesense index with all questions
-    for (const question of questions) {
-      await typesenseClient.collections("questions").documents().upsert({
-        id: question.id,
-        userId: question.userId,
-        question: question.question,
-        answer: question.answer || '',
-        noteId: question.noteId,
-      });
-      console.log(`Added question ${question.id.substring(0, 7)} to search index`);
-    }
+    failed += await importAll(
+      typesenseClient,
+      'questions',
+      questions.map((question) => buildQuestionDocument(question, question.userId)),
+    );
 
     console.log(`\nSuccessfully refreshed Typesense index:`);
-    console.log(`- ${notes.length} notes`);
+    console.log(`- ${noteDocs.length} notes (${notes.length - noteDocs.length} skipped as empty)`);
     console.log(`- ${tasks.length} tasks`);
     console.log(`- ${tags.length} tags`);
     console.log(`- ${questions.length} questions`);
-  } catch (error) {
-    console.error('Error refreshing Typesense:', error);
+
+    if (failed > 0) {
+      throw new Error(`${failed} documents failed to index`);
+    }
   } finally {
     await prisma.$disconnect();
   }
 };
 
-main();
+if (require.main === module) {
+  main()
+    .then(() => {
+      console.log('Typesense refresh completed successfully');
+      process.exit(0);
+    })
+    .catch((error) => {
+      console.error('Typesense refresh failed:', error);
+      process.exit(1);
+    });
+}
+
+export default main;

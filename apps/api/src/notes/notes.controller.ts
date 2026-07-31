@@ -64,7 +64,7 @@ export class NotesController {
     @Req() request: RequestWithUser,
     @Param('id') id: string,
   ): Promise<void> {
-    this.noteService.delete(id, request.user.id);
+    await this.noteService.delete(id, request.user.id);
   }
 
   @Post(':id/share')

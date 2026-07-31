@@ -5,6 +5,18 @@ import { Note, Task, Tag, Question } from "@prisma/client";
 import { SearchResultsDto, NoteResult, TaskResult, QuestionResult } from "./dto/search-results.dto";
 import { PrismaService } from "../prisma/prisma.service";
 import { NotebookService } from "../notebooks/notebook.service";
+import {
+  buildNoteDocument,
+  buildQuestionDocument,
+  buildTagDocument,
+  buildTaskDocument,
+  isNoteIndexable,
+  noteIndexInclude,
+  noteIndexWhere,
+  questionIndexWhere,
+  tagIndexWhere,
+  taskIndexWhere,
+} from "./indexDocuments";
 
 const collectionNames = {
   note: 'notes',
@@ -12,6 +24,9 @@ const collectionNames = {
   tag: 'tags',
   question: 'questions',
 }
+
+/** Documents per `documents().import()` call during a full rebuild. */
+const IMPORT_CHUNK_SIZE = 200;
 
 @Injectable()
 export class SearchService implements OnModuleInit {
@@ -191,81 +206,86 @@ export class SearchService implements OnModuleInit {
     await this.typesenseClient.collections().create(tagSchema);
     await this.typesenseClient.collections().create(questionSchema);
 
-    // Add all notes to the note collection
+    // Notes. A note with no searchable text simply gets no document — the
+    // separate "remove all empty notes" sweep this replaced could only delete
+    // documents it had just written, and never caught a note emptied later.
     const notes = await this.prisma.note.findMany({
-      include: {
-        notebook: {
-          select: {
-            userId: true,
-          },
-        },
-      },
+      where: noteIndexWhere,
+      include: noteIndexInclude,
     });
-    for (const note of notes) {
-      await this.addObject({
-        type: 'note',
-        id: note.id,
-        object: note,
-        userId: note.notebook.userId,
-      });
-    }
+    const noteDocs = notes
+      .map((note) => buildNoteDocument(note, note.notebook.userId))
+      .filter(isNoteIndexable);
+    let failed = await this.importAll(collectionNames.note, noteDocs);
 
-    // Add all tasks to the task collection
-    const tasks = await this.prisma.task.findMany();
-    for (const task of tasks) {
-      await this.addObject({
-        type: 'task',
-        id: task.id,
-        object: task,
-        userId: task.userId,
-      });
-    }
+    const tasks = await this.prisma.task.findMany({ where: taskIndexWhere });
+    failed += await this.importAll(
+      collectionNames.task,
+      tasks.map((task) => buildTaskDocument(task, task.userId)),
+    );
 
-    // Add all tags to the tag collection
-    const tags = await this.prisma.tag.findMany();
-    for (const tag of tags) {
-      await this.addObject({
-        type: 'tag',
-        id: tag.id,
-        object: tag,
-        userId: tag.userId,
-      });
-    }
+    const tags = await this.prisma.tag.findMany({ where: tagIndexWhere });
+    failed += await this.importAll(
+      collectionNames.tag,
+      tags.map((tag) => buildTagDocument(tag, tag.userId)),
+    );
 
-    // Add all questions to the question collection
     const questions = await this.prisma.question.findMany({
-      where: {
-        deletedAt: null,
-        note: {
-          deletedAt: null,
-        },
-      },
+      where: questionIndexWhere,
     });
-    for (const question of questions) {
-      await this.addObject({
-        type: 'question',
-        id: question.id,
-        object: question,
-        userId: question.userId,
-      });
-    }
+    failed += await this.importAll(
+      collectionNames.question,
+      questions.map((question) =>
+        buildQuestionDocument(question, question.userId),
+      ),
+    );
 
-    // Remove all empty notes
-    this.logger.debug(`Removing all empty notes`);
-    const emptyNotes = await this.prisma.note.findMany({
-      where: {
-        content: { in: ['', '<p></p>'] },
-      },
-    });
-    for (const note of emptyNotes) {
-      await this.removeObject({
-        type: 'note',
-        id: note.id,
-      });
-    }
-    this.logger.debug(`Removed ${emptyNotes.length} empty notes`);
+    this.logger.log(
+      `Rebuilt index: ${noteDocs.length} notes, ${tasks.length} tasks, ` +
+        `${tags.length} tags, ${questions.length} questions, ${failed} failed`,
+    );
 
     return true;
+  }
+
+  /**
+   * Bulk-upsert documents in chunks.
+   *
+   * `import()` returns a per-document `{ success, error }` array rather than
+   * throwing, so this is also the only place index write errors are actually
+   * visible. Returns the number of documents that failed.
+   */
+  private async importAll(
+    collectionName: string,
+    documents: object[],
+  ): Promise<number> {
+    let failed = 0;
+
+    for (let i = 0; i < documents.length; i += IMPORT_CHUNK_SIZE) {
+      const chunk = documents.slice(i, i + IMPORT_CHUNK_SIZE);
+      try {
+        const results = await this.typesenseClient
+          .collections(collectionName)
+          .documents()
+          .import(chunk, { action: 'upsert' });
+
+        for (const result of results as { success: boolean; error?: string }[]) {
+          if (!result.success) {
+            failed++;
+            this.logger.error(
+              `Failed to index a ${collectionName} document: ${result.error}`,
+            );
+          }
+        }
+      } catch (error) {
+        failed += chunk.length;
+        this.logger.error(
+          `Failed to import a chunk of ${chunk.length} ${collectionName} documents: ${error}`,
+        );
+      }
+    }
+
+    return failed;
   }
 
   public async addObject({
@@ -281,48 +301,65 @@ export class SearchService implements OnModuleInit {
   }): Promise<boolean> {
     this.logger.debug(`Adding ${type} ${id.substring(0, 7)} to search index`);
 
+    // Notes delegate so there is exactly one note-indexing path. This branch
+    // used to store raw TipTap HTML while addNote stripped it, so whichever
+    // rebuild you ran decided what your index contained.
+    if (type === 'note') {
+      await this.addNote(object as Note, userId);
+      return true;
+    }
+
     const collectionName = collectionNames[type];
 
-    if(type === 'note') {
-      const note = (object as Note)
-      if(note.content === '' || note.content === '<p></p>') {
-        this.logger.debug(`Skipping empty note ${id.substring(0, 7)}`);
-        return true;
-      }
-    }
-
-    const params: any = { id, userId };
+    let params: object;
     if (type === 'task') {
-      const task = (object as Task)
-      params.status = task.status
-      params.title = task.title
-      params.description = task.description
-      params.priority = task.priority
-      // Only include dueDate if it exists
-      if (task.dueDate) {
-        params.dueDate = Math.floor(task.dueDate.getTime() / 1000)
-      }
-    } else if (type === 'note') {
-      // This is a note
-      const note = (object as Note)
-      params.title = note.title
-      params.content = note.content
-      params.notebookId = note.notebookId
+      params = buildTaskDocument(object as Task, userId);
     } else if (type === 'tag') {
-      // This is a tag
-      const tag = (object as Tag)
-      params.name = tag.name
-    } else if (type === 'question') {
-      // This is a question
-      const question = (object as Question)
-      params.question = question.question
-      params.answer = question.answer || ''
-      params.noteId = question.noteId
+      params = buildTagDocument(object as Tag, userId);
+    } else {
+      params = buildQuestionDocument(object as Question, userId);
     }
 
-    this.typesenseClient.collections(collectionName).documents().upsert(params);
+    this.upsert(collectionName, params);
 
     return true;
+  }
+
+  /**
+   * Fire-and-forget upsert with the rejection observed.
+   *
+   * Every index write in the running app is deliberately not awaited (awaiting
+   * them is T1-8's job). But nothing in apps/api installs an
+   * `unhandledRejection` handler and the image is node:20-slim, whose default
+   * is `--unhandled-rejections=throw` — so a dropped rejection here exits the
+   * API. A Typesense restart during ordinary editing was enough.
+   */
+  private upsert(collectionName: string, document: object) {
+    this.typesenseClient
+      .collections(collectionName)
+      .documents()
+      .upsert(document)
+      .catch((error) =>
+        this.logger.error(
+          `Failed to index a ${collectionName} document: ${error}`,
+        ),
+      );
+  }
+
+  /** Fire-and-forget delete, with the rejection observed. See `upsert`. */
+  private remove(collectionName: string, id: string) {
+    this.typesenseClient
+      .collections(collectionName)
+      .documents(id)
+      .delete()
+      .catch((error) => {
+        // Deleting a document that was never indexed is normal — an empty note,
+        // or a row created and removed between rebuilds.
+        const notFound = `${error}`.includes('404') || error?.name === 'ObjectNotFound';
+        const message = `Failed to remove ${collectionName} ${id.substring(0, 7)} from search index: ${error}`;
+        if (notFound) this.logger.debug(message);
+        else this.logger.error(message);
+      });
   }
 
   public async removeObject({
@@ -334,14 +371,7 @@ export class SearchService implements OnModuleInit {
   }): Promise<boolean> {
     this.logger.debug(`Removing ${type} ${id.substring(0, 7)} from search index`);
 
-    try {
-      const collectionName = collectionNames[type];
-      this.typesenseClient.collections(collectionName).documents(id).delete();
-      this.logger.debug(`Removed ${type} ${id.substring(0, 7)} from search index`);
-    } catch (error) {
-      this.logger.error(`Error removing ${type} ${id.substring(0, 7)} from search index: ${error}`);
-      return false;
-    }
+    this.remove(collectionNames[type], id);
 
     return true;
   }
@@ -349,44 +379,34 @@ export class SearchService implements OnModuleInit {
   async removeNote(noteId: string) {
     this.logger.debug(`Removing note ${noteId.substring(0, 7)} from search index`);
 
-    this.typesenseClient.collections("notes").documents(noteId).delete();
+    this.remove(collectionNames.note, noteId);
   }
 
   async addNote(note: Note, userId: string) {
     this.logger.debug(`Adding note ${note.id.substring(0, 7)} to search index`);
 
-    this.typesenseClient.collections("notes").documents().upsert({
-      title: note.title,
-      content: note.content
-        .replace(/<p>/gm, ' ')
-        .replace(/<br>/gm, ' ')
-        .replace(/<[^>]*>?/gm, '')
-        .replace(/&nbsp;/gm, ' '),
-      id: note.id,
-      userId: userId,
-      notebookId: note.notebookId,
-    });
+    const document = buildNoteDocument(note, userId);
+
+    // A note with no searchable text gets no document — and loses the one it
+    // had, which is the case emptying a note used to leave behind forever.
+    if (!isNoteIndexable(document)) {
+      this.logger.debug(`Note ${note.id.substring(0, 7)} has no searchable text`);
+      this.remove(collectionNames.note, note.id);
+      return;
+    }
+
+    this.upsert(collectionNames.note, document);
   }
 
   async addQuestion(question: Question, userId: string) {
     this.logger.debug(`Adding question ${question.id.substring(0, 7)} to search index`);
 
-    this.typesenseClient.collections("questions").documents().upsert({
-      id: question.id,
-      question: question.question,
-      answer: question.answer || '',
-      userId: userId,
-      noteId: question.noteId,
-    });
+    this.upsert(collectionNames.question, buildQuestionDocument(question, userId));
   }
 
   async removeQuestion(questionId: string) {
     this.logger.debug(`Removing question ${questionId.substring(0, 7)} from search index`);
 
-    try {
-      this.typesenseClient.collections("questions").documents(questionId).delete();
-    } catch (error) {
-      this.logger.error(`Error removing question ${questionId.substring(0, 7)} from search index: ${error}`);
-    }
+    this.remove(collectionNames.question, questionId);
   }
 }

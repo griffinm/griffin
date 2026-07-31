@@ -28,7 +28,12 @@ export class SearchController {
     return this.searchService.search(query, req.user.id, collection, notebookId);
   }
 
+  // Guarded like every other route here. AuthGuard reads the `jwt` cookie, so
+  // a signed-in browser can still hit this — which matters, because
+  // Dockerfile.api does not copy src/scripts, making this the only reindex
+  // path that exists in production.
   @Get('rebuild')
+  @UseGuards(AuthGuard)
   async rebuildIndex() {
     return this.searchService.rebuildIndex();
   }

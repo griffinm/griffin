@@ -8,6 +8,9 @@ export const noteSchema: CollectionCreateSchema = {
       type: "string",
     },
     {
+      // Prisma's `Note.title` is nullable; `buildNoteDocument` coerces it to ''
+      // rather than making this optional, which would change query_by and
+      // highlight semantics.
       name: "title",
       type: "string",
     },

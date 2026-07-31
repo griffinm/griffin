@@ -32,6 +32,41 @@
     }
   }
 
+  /*
+    Custom editor nodes (prompt, question) carry their text in HTML attributes,
+    so buildNotePreview flattens them to a bolded head segment plus a body.
+    Without a marker they read as just another bold paragraph — and 423
+    bold-only paragraphs already do heading duty in this corpus.
+  */
+  .preview-node {
+    display: block;
+  }
+
+  .preview-node::before {
+    content: '';
+    display: inline-block;
+    width: 0.3em;
+    height: 0.85em;
+    margin-right: 0.4em;
+    border-radius: 1px;
+    vertical-align: -0.1em;
+    background-color: var(--mantine-color-default-border);
+  }
+
+  .preview-node--prompt::before {
+    background-color: var(--at-accent, var(--mantine-color-teal-5));
+  }
+
+  .preview-node--question::before {
+    background-color: var(--mantine-color-yellow-5);
+  }
+
+  /* The trailing segment — a prompt's body, a question's answer — is context. */
+  .preview-node strong + * ,
+  .preview-node > strong ~ * {
+    color: var(--mantine-color-dimmed);
+  }
+
   /* Highlight (<mark>). Kept in sync with Editor/styles.scss and shared-note.css. */
   mark {
     background-color: var(--mantine-color-yellow-light);

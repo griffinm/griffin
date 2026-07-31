@@ -1,4 +1,5 @@
 import { parse } from 'node-html-parser';
+import { escapeAttr, escapeHtml } from '../common/html';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   DataTableColumn,
@@ -287,9 +288,8 @@ const asColumns = (value: unknown): DataTableColumn[] =>
 const asRows = (value: unknown): DataTableRow[] =>
   Array.isArray(value) ? (value as DataTableRow[]) : [];
 
-const escapeHtml = (text: string): string =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const escapeAttr = (text: string): string => escapeHtml(text).replace(/"/g, '&quot;');
+// escapeHtml / escapeAttr now live in ../common/html (imported at the top of
+// this file) so the server has one definition, not one per call site.
 
 const MONTHS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',

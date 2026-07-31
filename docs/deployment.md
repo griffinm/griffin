@@ -40,6 +40,46 @@ pushes to the registry at `nas.malfin.com:10100`. Deploying is then a manual ste
 on the host: bump `NOTES_API_IMAGE` / `NOTES_UI_IMAGE` in `~/docker/.env` and
 `docker compose up -d notes-api notes-ui`.
 
+### Maintenance scripts do not exist in production
+
+`Dockerfile.api` deliberately copies only `dist/apps/api`, `node_modules` and
+`apps/api/prisma` — the `COPY … src/scripts` line is commented out, and the root
+`package.json` is not in the image either. So **no `npm run …` maintenance script
+can be run in the container.** The entrypoint runs `prisma generate && prisma db push`
+and nothing else.
+
+Two consequences worth knowing before you plan a data change:
+
+- **Schema** changes apply themselves on container start (`db push`).
+- **Data** backfills have to be run against production from a dev machine. The prod
+  Postgres publishes `0.0.0.0:10600 → 5432` on the host, so a direct connection works
+  without a tunnel:
+
+  ```bash
+  # take a rollback dump FIRST, always
+  ssh griffin@192.168.11.51 \
+    'docker exec postgres pg_dump -U griffin -d notes_production -Fc --no-owner --no-acl' \
+    > ~/notes_production-pre-<change>.dump
+
+  PGPASS=$(ssh griffin@192.168.11.51 'docker exec postgres printenv POSTGRES_PASSWORD')
+  DATABASE_URL="postgresql://griffin:$PGPASS@192.168.11.51:10600/notes_production" \
+    npm run <script>            # dry run first — both backfills default to dry-run
+  ```
+
+  (That the prod database is reachable on the LAN at all is worth a second look sometime.)
+
+- **The search index** is the exception: `GET /api/search/rebuild` is the only
+  reindex path that exists in production. It is `AuthGuard`ed and reads the `jwt`
+  cookie, so hitting it from a signed-in browser is the supported way to run it.
+  It shares `indexDocuments.ts` with `npm run refresh-typesense`, so the two now
+  produce identical indexes.
+
+> ⚠️ **Order matters when the extraction logic changes.** Rebuilding the index against
+> an API that is still running the old code re-indexes the whole corpus wrongly. Deploy
+> first, then rebuild. As of the T1-2 change, production's DB has been backfilled and
+> repaired but its Typesense index is still the old one — **hit `/api/search/rebuild`
+> once after that release deploys.**
+
 ## Database
 
 Production data lives in the `notes_production` database inside the shared
