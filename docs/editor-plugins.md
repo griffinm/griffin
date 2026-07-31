@@ -224,31 +224,37 @@ export function Component(props: NodeViewProps) {
 A common pattern: a `show` (read-only) view that swaps to an `edit` (form) view on
 click, and a `useRef` guard so a backend fetch only fires once per mounted node.
 
-### MenuItem (toolbar button)
+### Insertion UI — there is no per-plugin MenuItem
 
-A thin wrapper around [`mui-tiptap`](https://github.com/sjdemartini/mui-tiptap)'s
-`MenuButton` that grabs the editor from context (`useRichTextEditorContext`) and runs the
-plugin's command. See
-[Task/MenuItem.tsx](../apps/ui2/src/components/Editor/plugins/Task/MenuItem.tsx):
+Plugins used to ship a `MenuItem.tsx` (a `mui-tiptap` `MenuButton`) rendered from
+`Editor.tsx`'s `renderControls()`. **That toolbar is gone** — all five files were deleted
+when it was retired (note-editing.md §4 T2 ④). `Editor.tsx` passes no `renderControls`, so
+`RichTextField` renders no menu bar at all.
+
+A new plugin gets its insertion path from
+[InsertMenu.tsx](../apps/ui2/src/components/Editor/InsertMenu.tsx) — one Mantine `Menu`
+rendered in NoteView's title row, outside the editor field. Add a `Menu.Item` that runs
+your command, and give it a `rightSection` hint if the node also has an input-rule trigger:
 
 ```tsx
-import { MenuButton, type MenuButtonProps, useRichTextEditorContext } from 'mui-tiptap'
-import { IconCheckbox } from '@tabler/icons-react'
-
-export const TaskMenuItem = (props: Partial<MenuButtonProps>) => {
-  const editor = useRichTextEditorContext()
-  return (
-    <MenuButton
-      IconComponent={IconCheckbox}
-      tooltipLabel="Task"
-      onClick={() => editor?.chain().focus().setTask().run()}
-      {...props}
-    />
-  )
-}
+<Menu.Item
+  leftSection={<IconTerminal2 size={16} />}
+  rightSection={hint('/prompt ')}
+  onClick={() => editor?.chain().focus().setPrompt().run()}
+>
+  Prompt
+</Menu.Item>
 ```
 
-It is rendered in `Editor.tsx`'s `renderControls()` (e.g. `<TaskMenuItem />`).
+Nodes that create a backing row keyed to the note (DataTable, Dropdown) go below the
+`This note only` label and are gated on `noteId` — the task-description editor mounts
+`<Editor>` with no `noteId`, and offering them there produces a node that can never
+create its row.
+
+`InsertMenu` is temporary: the `/` command menu (T2-2) replaces it, and both it and its
+call site are deleted then. Selection-time formatting lives in
+[BubbleToolbar.tsx](../apps/ui2/src/components/Editor/BubbleToolbar.tsx) and is a fixed
+five-item set — it is not an extension point.
 
 ### Serialization model — two patterns
 
@@ -555,6 +561,15 @@ does.
   exact behavior you want; test it.
 - **Keep `parseHTML`/`renderHTML` symmetric.** Notes are stored as TipTap HTML; an
   asymmetric pair silently drops node data on reload.
+- **Anything tippy hosts must be appended inside `#root`, or its React `onClick`s die
+  silently.** tippy physically relocates the element it is given, and React 18 delegates
+  events at the root container — once the node lands under `<body>` (tippy's *default*
+  `appendTo`), handlers stop firing while the UI still renders, still looks interactive,
+  and still fires *native* listeners. That failure mode reads as "the click does nothing."
+  `BubbleToolbar` passes `appendTo: () => document.getElementById('root')`; `#root` has no
+  overflow or transform, so nothing clips. The `@` popup escapes this only because
+  `ReactRenderer` gives it a render root of its own — copying its `document.body.appendChild`
+  into a component rendered by the main tree will not work.
 - **Backend-backed nodes are blank in `HtmlPreview`.** Reference nodes (Task, Dropdown)
   store only ids in the HTML, so the read-only `HtmlPreview` (raw `dangerouslySetInnerHTML`)
   shows nothing for them — their visible data lives in the DB and is only rendered by the

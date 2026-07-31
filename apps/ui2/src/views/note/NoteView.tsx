@@ -4,7 +4,7 @@ import { IconChevronRight, IconDots, IconTrash, IconCopy, IconFolderSymlink, Ico
 import { useNote, useUpdateNote, useDeleteNote } from '@/hooks/useNotes';
 import { useNotebooks } from '@/hooks/useNotebooks';
 import { getNotebookPath } from '@/utils/notebookPath';
-import { Editor } from '@/components/Editor';
+import { Editor, InsertMenu } from '@/components/Editor';
 import { useCallback, useRef, useState, useEffect } from 'react';
 import { Editor as TiptapEditor } from '@tiptap/core';
 import { ConfirmationModal } from '../NoteTree/ConfirmationModal';
@@ -37,6 +37,9 @@ export function NoteView() {
   const [deleteModalOpened, setDeleteModalOpened] = useState(false);
   const [moveModalOpened, setMoveModalOpened] = useState(false);
   const [shareModalOpened, setShareModalOpened] = useState(false);
+  // The editor lives inside <Editor>, but the Insert control renders here in the
+  // title row so the field itself carries no chrome (docs/note-editing.md §4 T2 ④).
+  const [editor, setEditor] = useState<TiptapEditor | null>(null);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -358,6 +361,8 @@ export function NoteView() {
             />
           </div>
 
+          <InsertMenu editor={editor} noteId={noteId} />
+
           <Menu shadow="md" width={200}>
             <Menu.Target>
               <ActionIcon variant="subtle" color="gray" size="lg">
@@ -415,6 +420,7 @@ export function NoteView() {
           key={noteId}
           value={note.content || ''}
           onUpdate={debouncedUpdate}
+          onEditorReady={setEditor}
           fillHeight
           noteId={noteId}
         />

@@ -132,6 +132,18 @@
   color: #adb5bd;
 }
 
+/* Highlight (<mark>). This page is hardcoded dark, so the browser default
+   (yellow ground, black ink) is the one case that must not be inherited.
+   Kept in sync with Editor/styles.scss and HtmlPreview/styles.css. */
+.shared-note-content mark {
+  background: rgba(250, 176, 5, 0.25);
+  color: inherit;
+  padding: 0.1em 0.15em;
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .shared-note-content code {
   background: #2c2e33;
   padding: 0.15em 0.4em;

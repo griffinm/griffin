@@ -6,8 +6,11 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** nothing in flight. Next up is `T1-2` — the search extraction fix. Everything
-retrieval-shaped (`T2-5` ⌘K, `T2-3` `[[`, `T3-4` backlinks) reads a better index afterwards.
+**Now:** `T2-4` — toolbar retirement — is implemented on the `editing` branch, **not yet
+committed**. It was taken **out of order, ahead of `T2-2`**, which §8 warns against; see the
+Log entry for the exception and what it costs. After it, the queue resumes at `T1-2` — the
+search extraction fix. Everything retrieval-shaped (`T2-5` ⌘K, `T2-3` `[[`, `T3-4` backlinks)
+reads a better index afterwards.
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
@@ -36,7 +39,7 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 | **T2-1** | Router catch-all + `errorElement` | §4 T2 ⑤ | ⬜ | — |
 | **T2-2** | `/` command menu + shared suggestion fixes | §4 T2 ① | ⬜ | — |
 | **T2-3** | `[[` note search + create-on-miss | §4 T2 ② | ⬜ | — |
-| **T2-4** | Toolbar retirement → bubble menu | §4 T2 ④ | ⬜ | — |
+| **T2-4** | Toolbar retirement → bubble menu (+ Insert menu; covers `U-1`) | §4 T2 ④ | 🔨 | uncommitted |
 | **T2-5** | ⌘K command palette | §4 T2 ③ | ⬜ | — |
 | **T2-6** | Daily notes as a resolve-or-create route | §4 T2 ⑤ | ⬜ | — |
 | **T3-1** | Find-in-note on ⌘F | §4 T3 ① | ⬜ | — |
@@ -51,7 +54,7 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 | ID | Bug | Ref | Status | Landed |
 |---|---|---|---|---|
-| **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | ⬜ | — |
+| **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | 🔨 folded into T2-4 | uncommitted |
 | **U-2** | Question nodes never read their row back — 20 of 56 answers already wiped (needs a repair script **before** any change that re-saves those notes) | §2.5 | ⬜ | — |
 | **U-3** | The `qq` input rule eats two characters, repeatedly | §2.6 | ⬜ | — |
 | **U-4** | Copying a DataTable/Dropdown shares one backing row — **blocks templates, duplicate-note, and daily notes (T2-6)** | §2.12 | ⬜ | — |
@@ -62,6 +65,31 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 ### Log
 
 _Newest first._
+
+- **2026-07-31** — `T2-4` **toolbar retirement**, implemented, uncommitted. `renderControls`
+  dropped entirely (with no `controls`, `RichTextField` renders no MenuBar at all), the five
+  `plugins/*/MenuItem.tsx` deleted, `npm rm tiptap`, `@tiptap/extension-highlight` registered,
+  and the dead `.MuiOutlinedInput-notchedOutline` rule removed. `Editor.tsx` is now the only
+  file importing `mui-tiptap`.
+  **Taken ahead of `T2-2`, against §8.** The mitigation is the one §8 itself suggests: a single
+  `InsertMenu` in NoteView's title row carries block insertion for one release. Without it,
+  tables would have had no insertion path whatsoever — 83 tables across 67 notes, and no input
+  rule. It deletes when `/` ships. The task-description editor (`TaskForm`) gets the bubble
+  only; it has no title row and its short prose doesn't need tables.
+  `U-1` folded in, since dropping `renderControls` deleted `MenuButtonAddImage` — its only
+  concrete breakage — and left the outer `useEditor` dead. Verified in a browser: one
+  `.ProseMirror` per mount now, not two.
+  Two things worth remembering, both found while verifying:
+  **① tippy relocates the element it hosts, and React 18 delegates events at `#root`.** With
+  tippy's default `appendTo` (`document.body`) the bubble rendered perfectly, fired *native*
+  click listeners, and never ran a single React `onClick` — a silent, total handler failure
+  that looks like "the button does nothing." Fixed by appending inside `#root`. The `@` popup
+  is immune only because `ReactRenderer` gives it a render root of its own, so it is not a
+  pattern to copy. This will bite `T2-2` if its popup is rendered from the main tree.
+  **② The block picker must be a DOM child of the bubble.** `BubbleMenuPlugin`'s blur handler
+  only forgives focus moving to a descendant of its element, so a portaled Mantine `Menu`
+  dismisses the bubble as it opens. Hence the hand-rolled panel rather than `Menu.Sub`, which
+  the title-row Insert menu *can* use because it lives outside the editor entirely.
 
 - **2026-07-31** — `T1-1` **nested checklists** (`0b6abe8`). `TaskItem.configure({ nested: true })` +
   `@tiptap/extension-list-keymap`, plus an indent rule in each of the three renderers. The

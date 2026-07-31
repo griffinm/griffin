@@ -31,6 +31,16 @@
       @apply bg-transparent p-0;
     }
   }
+
+  /* Highlight (<mark>). Kept in sync with Editor/styles.scss and shared-note.css. */
+  mark {
+    background-color: var(--mantine-color-yellow-light);
+    color: inherit;
+    padding: 0.1em 0.15em;
+    border-radius: 2px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
 }
 
 /* Inline note-to-note link "pill" (NoteLink extension), read-only rendering. */

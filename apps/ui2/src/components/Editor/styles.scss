@@ -115,6 +115,18 @@
     font-family: monospace;
   }
 
+  // Highlight (<mark>), the one bubble-toolbar control that writes new markup.
+  // Tinted rather than the browser default yellow-on-black, which is unreadable
+  // in dark mode. Kept in sync with HtmlPreview/styles.css and shared-note.css.
+  mark {
+    background-color: var(--mantine-color-yellow-light);
+    color: inherit;
+    padding: 0.1em 0.15em;
+    border-radius: 2px;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+
   pre {
     background-color: var(--mantine-color-gray-0);
     padding: 1em;
@@ -617,4 +629,146 @@
   max-height: none;
   overflow: visible;
   outline: none;
+}
+
+// ──────────────────────────────────────────────────────────────────────────
+// Selection bubble (BubbleToolbar) and the Insert control that replaced the
+// fixed 21-button menu bar. Both render outside .MuiTiptap-RichTextContent-root
+// — the bubble is appended to document.body by tippy, and the Insert button
+// lives in NoteView's title row — so neither can be nested above.
+// ──────────────────────────────────────────────────────────────────────────
+
+.bubble-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  background-color: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.bubble-toolbar__divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  flex: none;
+  background-color: var(--mantine-color-default-border);
+}
+
+.bubble-toolbar__turn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background-color: var(--mantine-color-default-hover);
+  }
+
+  &[aria-expanded='true'] {
+    background-color: var(--mantine-primary-color-light);
+    color: var(--mantine-primary-color-light-color);
+  }
+}
+
+.bubble-toolbar__panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1;
+  width: 208px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--mantine-color-default-border);
+  background-color: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-xl);
+}
+
+.bubble-toolbar__panel-label {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--mantine-color-dimmed);
+  user-select: none;
+}
+
+.bubble-toolbar__panel-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--mantine-color-default-hover);
+  }
+
+  // The block the caret is already in, so the list doubles as a readout.
+  &[data-active] {
+    color: var(--mantine-primary-color-light-color);
+    background-color: var(--mantine-primary-color-light);
+  }
+
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--mantine-color-dimmed);
+    background-color: var(--mantine-color-default);
+    border: 1px solid var(--mantine-color-default-border);
+    border-radius: 3px;
+    padding: 1px 4px;
+    white-space: pre;
+  }
+}
+
+.bubble-toolbar__panel-row-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.insert-menu__target {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid var(--mantine-color-default-border);
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-xs);
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+
+  &:hover {
+    color: var(--mantine-primary-color-light-color);
+    border-color: var(--mantine-primary-color-filled);
+    background-color: var(--mantine-primary-color-light);
+  }
+
+  &[data-disabled] {
+    opacity: 0.5;
+    pointer-events: none;
+  }
 }
