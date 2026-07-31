@@ -9,7 +9,14 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 **Now:** nothing in flight. `T1-2` landed, and its data half has already been run against **both**
 the local DB and **production** — but production's search index is still the old one and must be
 rebuilt via `/api/search/rebuild` once that release deploys (see the Log and docs/deployment.md).
-Next up is `T1-3` — stylesheet commit A.
+
+**Agreed next, in this order:**
+
+1. **`U-2` component fix** (§2.5) — hydrate on mount, guard `handleSave`, add `parseHTML`. Small.
+   Until it lands, the repair script has to be re-run before every change that re-saves notes.
+2. **`T1-6` first half** (§2.2) — move the `getHTML()` call inside the `if (onChange)` branch.
+   Verified still present in `Editor.tsx`; one line. The dirty-ref rewrite is the other half and can wait.
+3. **`T1-3`** — stylesheet commit A. The real next project.
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
@@ -268,7 +275,9 @@ Separately, `findCollapsedSectionEnd` walks only `doc.child(i)` at top level whi
 
 Verified: `select count(*) from questions q join notes n on n.id=q.note_id where q.answer<>'' and n.content ~ ('questionid="'||q.id||'"[^>]*questionanswer=""')` → **20**, against 56 answered questions.
 
-**Fix:** hydrate from the row on mount; guard `handleSave` against PATCHing empty over non-empty. Run a repair script **before** shipping any editor change that re-saves those notes.
+**Fix:** hydrate from the row on mount; guard `handleSave` against PATCHing empty over non-empty. Run the repair script **before** shipping any editor change that re-saves those notes — it exists now as `npm run repair-question-answers` (dry-run by default) and is idempotent, so re-running it is free.
+
+⚠️ **Add `parseHTML` to `questionAnswer` and `questionContent` in the same change.** Neither declares one, so TipTap's `fromString` coerces the stored value: anything matching `/^[+-]?(?:\d*\.)?\d+$/` reloads as a **Number** and `"true"`/`"false"` as **booleans**. The NodeView would then PATCH a non-string `answer`, which `QuestionEntity`'s `@IsString()` rejects — and `useUpdateQuestion` has no `onError`, so that save fails silently. No answer in the corpus triggers this today (the repair script refuses to write such a value, reporting `unsafe-value`), but an answer of `42` is all it takes.
 
 ### 2.6 The `qq` input rule eats two characters, repeatedly
 `Question/Extension.ts` uses `nodeInputRule({ find: /qq/ })` — unanchored. TipTap matches against the last 500 chars of the block but computes the replacement range from the **caret**, not `match.index`. Input rules don't run on paste, so a pasted `qq` anywhere in the block makes every subsequent keystroke delete two characters and insert a Question node, forever, because the original `qq` is never consumed. Damage visible: 93 question rows for 60 live nodes, 27 soft-deleted.
