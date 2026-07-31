@@ -6,10 +6,10 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** `T1-2` — search extraction, `deletedAt` filters, previews and the `U-2` repair — is
-implemented on the `editing` branch, **not yet committed**. Its data half has already been run
-against **both** the local DB and **production** (see the Log for exactly what was written and
-the post-deploy step that is still outstanding). Next up is `T1-3` — stylesheet commit A.
+**Now:** nothing in flight. `T1-2` landed, and its data half has already been run against **both**
+the local DB and **production** — but production's search index is still the old one and must be
+rebuilt via `/api/search/rebuild` once that release deploys (see the Log and docs/deployment.md).
+Next up is `T1-3` — stylesheet commit A.
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
@@ -24,7 +24,7 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 | ID | Item | Ref | Status | Landed |
 |---|---|---|---|---|
 | **T1-1** | Nested checklists | §4 T1 ① | ✅ | `0b6abe8` 2026-07-31 |
-| **T1-2** | Search extraction + `deletedAt` filters + preview backfill (+ `U-2` repair) | §2.10, §2.11 | 🔨 | uncommitted; data run on local **and prod** |
+| **T1-2** | Search extraction + `deletedAt` filters + preview backfill (+ `U-2` repair) | §2.10, §2.11 | ✅ | `8afe93f` 2026-07-31 |
 | **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ⬜ | — |
 | **T1-4** | Placeholder + autofocus + delete-empty-on-unmount | §4 T1 ② | ⬜ | — |
 | **T1-5** | Stylesheet commit B — rhythm, measure, typography, dark mode | §4 T1 ③ | ⬜ | — |
@@ -54,7 +54,7 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 | ID | Bug | Ref | Status | Landed |
 |---|---|---|---|---|
 | **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | ✅ via T2-4 | `0760172` 2026-07-31 |
-| **U-2** | Question nodes never read their row back | §2.5 | 🔨 data repaired (local + prod); **component fix still open** | uncommitted |
+| **U-2** | Question nodes never read their row back | §2.5 | 🔨 data repaired (local + prod); **component fix still open** | `8afe93f` 2026-07-31 |
 | **U-3** | The `qq` input rule eats two characters, repeatedly | §2.6 | ⬜ | — |
 | **U-4** | Copying a DataTable/Dropdown shares one backing row — **blocks templates, duplicate-note, and daily notes (T2-6)** | §2.12 | ⬜ | — |
 | **U-5** | Editor-created tasks never linked to their note; all 1,013 due dates fabricated | §2.13 | ⬜ partly via T3-3 | — |
@@ -65,8 +65,8 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 _Newest first._
 
-- **2026-07-31** — `T1-2` **search extraction + filters + previews + the `U-2` repair**,
-  implemented, uncommitted. One `extractNoteText` helper (`apps/api/src/notes/`) replaced three
+- **2026-07-31** — `T1-2` **search extraction + filters + previews + the `U-2` repair**
+  (`8afe93f`). One `extractNoteText` helper (`apps/api/src/notes/`) replaced three
   divergent implementations — and `addObject`'s note branch, the path behind `GET /search/rebuild`,
   turned out to do **no stripping at all**, so the two rebuild paths had been producing different
   indexes. `search/indexDocuments.ts` now owns both the `where` clauses and the document shapes.
