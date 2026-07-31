@@ -8,8 +8,17 @@
   hyphens: auto;
 
   ul[data-type="taskList"] {
+    @apply list-none pl-0;
+
     li {
-      @apply flex gap-2 items-center;
+      /* items-start, not items-center: a parent item containing a nested list
+         is as tall as its whole subtree, and centering floats its checkbox
+         into the middle of that. */
+      @apply flex gap-2 items-start;
+    }
+
+    li[data-type="taskItem"] > div > ul[data-type="taskList"] {
+      @apply ml-6;
     }
   }
 

@@ -191,6 +191,10 @@
   pointer-events: none;
   margin-top: 0.35em;
 }
+/* Nested checklists — the rules above zero the padding at every depth. */
+.shared-note-content li[data-type='taskItem'] > div > ul[data-type='taskList'] {
+  margin-left: 1.5em;
+}
 
 /* --- Note-link pill (inert; id stripped server-side) ------------------------ */
 

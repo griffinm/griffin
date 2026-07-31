@@ -1,6 +1,7 @@
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import ListKeymap from "@tiptap/extension-list-keymap";
 import TextAlign from "@tiptap/extension-text-align";
 import Link from '@tiptap/extension-link';
 import { TableCell } from "@tiptap/extension-table-cell";
@@ -68,7 +69,14 @@ const baseExtensions = [
   TableHeader,
   TableRow,
   TaskList,
-  TaskItem,
+  // nested: true widens the item's content expression from `paragraph+` to
+  // `paragraph block*` and binds Tab to sinkListItem (Shift-Tab is bound
+  // either way). Existing flat items are already valid under the wider
+  // expression, so stored HTML round-trips unchanged.
+  TaskItem.configure({ nested: true }),
+  // Correct Backspace/Delete joining at list boundaries — applies to bullet
+  // and ordered lists too, not just checklists.
+  ListKeymap,
   TextAlign.configure({
     types: ['heading', 'paragraph'],
   }),

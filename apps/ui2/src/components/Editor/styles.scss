@@ -12,6 +12,21 @@
       color: oklch(55.1% 0.027 264.364);
     }
   }
+
+  // Nested checklists. The rule above deliberately excludes [data-type=taskList]
+  // and mui-tiptap's emotion styles set `padding: 0` on every task list, so a
+  // child list would otherwise render flush at every depth.
+  //
+  // Do NOT match the item as li[data-type="taskItem"] here: that attribute is
+  // only emitted by TaskItem's renderHTML (stored HTML, previews, share page).
+  // Inside the editor the NodeView builds the <li> by hand and sets nothing but
+  // data-checked, so the attribute selector never matches. Anchor on the outer
+  // list instead, which also keeps this above mui-tiptap's emotion specificity.
+  ul[data-type="taskList"] li > div > ul[data-type="taskList"] {
+    list-style: none;
+    margin-left: 1.5em;
+    padding-left: 0;
+  }
 }
 
 .ProseMirror {
