@@ -10,6 +10,8 @@ Griffin is a personal notes and task management application built as an Nx monor
 
 Longer-form docs live in [docs/](docs/):
 - [docs/editor-plugins.md](docs/editor-plugins.md) — custom TipTap editor plugins (note links, prompts, tasks, questions, collapsible headings): catalog, shared conventions, and a recipe for adding a new plugin.
+- [docs/deployment.md](docs/deployment.md) — production host, containers, release flow, and the runbook for refreshing the local DB from production.
+- [docs/note-editing.md](docs/note-editing.md) — audit of the note editing experience and the tiered plan that follows from it. **§0 is the status board** — the single source of truth for what has shipped, what is in flight, and what is next. Update it when work lands.
 
 ## Common Commands
 
@@ -76,6 +78,10 @@ NestJS application with feature-based module organization:
 
 ### Database
 PostgreSQL with Prisma ORM. Schema at `apps/api/prisma/schema.prisma`.
+
+Local dev uses the `notes` database in the repo's `docker-compose.yml`; production is
+`notes_production` on the `server-vm` host. To pull production data down, follow the
+runbook in [docs/deployment.md](docs/deployment.md).
 
 Key relationships:
 - User → Notebooks → Notes (hierarchical)
