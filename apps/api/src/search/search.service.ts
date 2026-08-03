@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit, Inject, forwardRef } from "@nestjs/common";
 import Typesense from "typesense";
 import { noteSchema, taskSchema, tagSchema, questionSchema } from "./schemas";
-import { Note, Task, Tag, Question } from "@prisma/client";
+import { Note, Tag, Question } from "@prisma/client";
 import { SearchResultsDto, NoteResult, TaskResult, QuestionResult } from "./dto/search-results.dto";
 import { PrismaService } from "../prisma/prisma.service";
 import { NotebookService } from "../notebooks/notebook.service";
@@ -15,7 +15,9 @@ import {
   noteIndexWhere,
   questionIndexWhere,
   tagIndexWhere,
+  taskIndexInclude,
   taskIndexWhere,
+  TaskWithDescription,
 } from "./indexDocuments";
 
 const collectionNames = {
@@ -218,7 +220,10 @@ export class SearchService implements OnModuleInit {
       .filter(isNoteIndexable);
     let failed = await this.importAll(collectionNames.note, noteDocs);
 
-    const tasks = await this.prisma.task.findMany({ where: taskIndexWhere });
+    const tasks = await this.prisma.task.findMany({
+      where: taskIndexWhere,
+      include: taskIndexInclude,
+    });
     failed += await this.importAll(
       collectionNames.task,
       tasks.map((task) => buildTaskDocument(task, task.userId)),
@@ -296,7 +301,7 @@ export class SearchService implements OnModuleInit {
   }: {
     type: 'note' | 'task' | 'tag' | 'question';
     id: string;
-    object: Note | Task | Tag | Question;
+    object: Note | TaskWithDescription | Tag | Question;
     userId: string,
   }): Promise<boolean> {
     this.logger.debug(`Adding ${type} ${id.substring(0, 7)} to search index`);
@@ -313,7 +318,7 @@ export class SearchService implements OnModuleInit {
 
     let params: object;
     if (type === 'task') {
-      params = buildTaskDocument(object as Task, userId);
+      params = buildTaskDocument(object as TaskWithDescription, userId);
     } else if (type === 'tag') {
       params = buildTagDocument(object as Tag, userId);
     } else {
@@ -382,8 +387,23 @@ export class SearchService implements OnModuleInit {
     this.remove(collectionNames.note, noteId);
   }
 
+  async removeTask(taskId: string) {
+    this.logger.debug(`Removing task ${taskId.substring(0, 7)} from search index`);
+
+    this.remove(collectionNames.task, taskId);
+  }
+
   async addNote(note: Note, userId: string) {
     this.logger.debug(`Adding note ${note.id.substring(0, 7)} to search index`);
+
+    // A task's description is a note, but it is not findable *as* a note — it
+    // surfaces as its task, via buildTaskDocument. This mirrors the `taskId:
+    // null` in noteIndexWhere for the incremental path, which does not read it.
+    if (note.taskId) {
+      this.logger.debug(`Note ${note.id.substring(0, 7)} is a task description; not indexed as a note`);
+      this.remove(collectionNames.note, note.id);
+      return;
+    }
 
     const document = buildNoteDocument(note, userId);
 

@@ -11,6 +11,7 @@ import { MetaField } from './MetaField';
 import { updateTask } from '@/api/tasksApi';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNote } from '@/hooks/useNotes';
 
 interface TaskViewModeProps {
   task: Task;
@@ -19,17 +20,16 @@ interface TaskViewModeProps {
 export function TaskViewMode({ task }: TaskViewModeProps) {
   const queryClient = useQueryClient();
   const tags = task.tags ?? [];
+  // The read view wants the full body, not the excerpt task lists carry.
+  const { data: descriptionNote } = useNote(task.descriptionNoteId ?? '', {
+    enabled: !!task.descriptionNoteId,
+  });
 
   const persist = async (changes: Partial<Pick<Task, 'priority' | 'status'>>, label: string) => {
     try {
-      await updateTask(task.id, {
-        title: task.title,
-        description: task.description,
-        dueDate: task.dueDate,
-        priority: task.priority,
-        status: task.status,
-        ...changes,
-      });
+      // Only what changed. Echoing the whole task back is how a priority tweak
+      // could overwrite a field it never touched.
+      await updateTask(task.id, changes);
       notifications.show({ title: 'Success', message: `Task ${label} updated`, color: 'green' });
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
       await queryClient.invalidateQueries({ queryKey: ['task', task.id] });
@@ -72,11 +72,11 @@ export function TaskViewMode({ task }: TaskViewModeProps) {
         </div>
         {tags.length > 0 && <div className="mt-3 md:hidden">{tagPills}</div>}
 
-        {/* Description */}
-        {task.description && (
+        {/* Description — a first-class note, fetched by id. */}
+        {descriptionNote?.content && (
           <section className="mt-8 border-t border-[var(--at-line)] pt-5">
             <div className="task-meta mb-3 text-[10px] text-[var(--mantine-color-dimmed)]">Description</div>
-            <HtmlPreview html={task.description} />
+            <HtmlPreview html={descriptionNote.content} />
           </section>
         )}
 

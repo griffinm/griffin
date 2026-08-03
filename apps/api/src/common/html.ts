@@ -23,3 +23,27 @@ export const escapeHtml = (text: string): string =>
  */
 export const escapeAttr = (text: string): string =>
   escapeHtml(text).replace(/"/g, '&quot;');
+
+/**
+ * Turn plain text into the TipTap HTML a note stores.
+ *
+ * Two writers still produce plain text for a field that is now a note: the AI
+ * chat's `create_task`/`update_task` tools, and the backfill converting the 158
+ * task descriptions that predate the rich editor. Blank lines separate
+ * paragraphs, single newlines become hard breaks — which is how those
+ * descriptions were written and how a `<Textarea>` displayed them.
+ *
+ * Returns `null` for empty input so the note's `content` stays NULL rather than
+ * holding an empty paragraph, keeping it consistent with a never-edited note.
+ */
+export const plainTextToHtml = (text: string | null | undefined): string | null => {
+  if (!text || text.trim() === '') return null;
+
+  return text
+    .replace(/\r\n/g, '\n')
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph !== '')
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+};

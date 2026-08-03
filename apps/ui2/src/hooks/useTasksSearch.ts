@@ -16,14 +16,16 @@ export function useTasksSearch() {
       const results = await fetchSearchResults({ query: searchTerm, collection: 'tasks' });
       setSearchResults(results);
       // Convert search results to Task objects and set them directly
+      // Partial Task shapes built from search hits — the index carries the
+      // description as plain text, which is exactly what descriptionPreview is.
       const searchTasksList = results.taskResults?.map(taskResult => ({
         id: taskResult.id,
         title: taskResult.title,
-        description: taskResult.description || '',
+        descriptionPreview: taskResult.description || '',
         status: taskResult.status as any,
         priority: taskResult.priority as any,
         dueDate: taskResult.dueDate ? new Date(taskResult.dueDate * 1000) : undefined,
-      } as Task)) || [];
+      } as unknown as Task)) || [];
       setSearchTasks(searchTasksList.length > 0 ? searchTasksList : undefined);
     } catch (error) {
       console.error('Search error:', error);

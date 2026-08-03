@@ -6,7 +6,9 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** nothing in flight. `U-2` is closed and `T1-6`'s one-liner is done. `T1-2`'s data half has
+**Now:** **task descriptions are first-class notes** (see the Log). Local DB is backfilled;
+**production is not** — that release needs the backfill run from a dev machine *before* the
+follow-up that drops `tasks.description`, and a `/api/search/rebuild` after. `T1-2`'s data half has
 already been run against **both** the local DB and **production** — but production's search index is
 still the old one and must be rebuilt via `/api/search/rebuild` once that release deploys (see the
 Log and docs/deployment.md).
@@ -66,10 +68,42 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 | **U-5** | Editor-created tasks never linked to their note; all 1,013 due dates fabricated | §2.13 | ⬜ partly via T3-3 | — |
 | **U-6** | Deleting a note prunes nothing — 6 orphan questions haunt the dashboard | §2.14 | ⬜ partly via T3-4 | — |
 | **U-7** | "Duplicate note" menu item has no `onClick` | §2.15 | ⬜ | — |
+| **U-8** | Every question inserted into any note was created then immediately soft-deleted — `mutate`'s per-call callbacks are dropped by StrictMode's double-mount, so `questionId` never reached the node and `associateQuestions` pruned the new row | Log 2026-08-03 | ✅ | this release |
 
 ### Log
 
 _Newest first._
+
+- **2026-08-03** — **Task descriptions are first-class notes.** `Task.description` (a plain column
+  edited by an `<Editor>` mounted with **no `noteId`**, so images, DataTables, Dropdowns and
+  Questions were all dead inside it) becomes a real `Note`, joined by **`Note.taskId`**.
+  The FK is deliberately on the *note* side for two reasons: every note listing then hides these
+  with a plain `taskId: null` column check rather than a subquery, and `associateTasks` — which
+  prunes on `Task.noteId` — can never see them, so autosaving a description can never soft-delete
+  the task that owns it. `Task.noteId` is left dormant; §2.13 / `U-5` stay **open**.
+  Hidden at three layers: the three `notes.service` list queries plus `tag.service` (×2),
+  `notebook.service` (×2) and `questions.service.getMany`; `noteIndexWhere` (shared by both rebuild
+  paths) and `SearchService.addNote` for the incremental one. Description text stays searchable **as
+  the task** — `buildTaskDocument` reads the note through `extractNoteText`, and saving a
+  description re-indexes its task.
+  Three pre-existing bugs had to be fixed for any of it to work:
+  **①** `tasks.service` indexed `existingTask`, the *pre-update* row, so no task edit was ever
+  findable. **②** Task delete never de-indexed. **③** the big one — **every question inserted into
+  any note was being destroyed.** `Question/Component.tsx` created its row with `mutate` +
+  per-call callbacks; React Query drops those when the component unmounts mid-flight, which
+  StrictMode's double-mount does on every insert, so `questionId` was never written back and the
+  next autosave handed `associateQuestions` HTML with no id in it — soft-deleting the row a beat
+  after creating it. Reproduced on an ordinary note, not just in the new host. Now `mutateAsync`,
+  matching the comment DataTable already carries. Question also stopped reading `noteId` from
+  `useParams()`, and the Insert menu now gates on `editor.storage.*.noteId` instead of the schema.
+  Deleting a task soft-deletes its description note **and** prunes the note's children via a new
+  `pruneNoteChildren` — the delete-time counterpart to the `associate*` helpers, which cannot touch
+  a note once it is a tombstone. That is §2.14's fix applied to the new path from day one.
+  Backfill: 1,079 notes created — 338 with content (158 converted from plain text to paragraphs,
+  180 already HTML), 741 empty; the 894-note existing corpus untouched. `tasks.description` is
+  marked **DEPRECATED and still present**: the container entrypoint runs `prisma db push` on start
+  while backfills can only be run from a dev machine, so dropping it in this release would take the
+  column away before production could migrate. It goes in the follow-up.
 
 - **2026-08-03** — `U-2` **component fix** + `T1-6` **first half** (`3908e10`). The question node
   view now reads its row back through a new `GET /notes/:noteId/questions` (scoped by `userId` as

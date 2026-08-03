@@ -24,9 +24,9 @@ export default function TaskPage() {
 
     try {
       // Update task
+      // No description: it is a note now, autosaved by the editor in TaskForm.
       await updateTask(taskId, {
         title: formData.title,
-        description: formData.description,
         dueDate: formData.dueDate,
         priority: formData.priority,
         status: formData.status,

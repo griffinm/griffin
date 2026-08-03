@@ -91,6 +91,9 @@ export class TagService {
       where: {
         id: { in: noteIds },
         deletedAt: null,
+        // A tagged task-description note still belongs to its task, not to the
+        // notes UI.
+        taskId: null,
         notebook: {
           userId,
           deletedAt: null,
@@ -496,6 +499,9 @@ export class TagService {
       where: {
         id: { in: noteIds },
         deletedAt: null,
+        // A tagged task-description note still belongs to its task, not to the
+        // notes UI.
+        taskId: null,
         notebook: {
           userId,
           deletedAt: null,

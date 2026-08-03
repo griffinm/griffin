@@ -116,9 +116,11 @@ export function UpcomingTaskCard({ task, onClick }: UpcomingTaskCardProps) {
             <Text size="sm" fw={600} mb="xs">
               {task.title}
             </Text>
-            {task.description && (
+            {/* The preview is plain text. This used to render the description's
+                raw HTML as literal characters. */}
+            {task.descriptionPreview && (
               <Text size="xs" c="dimmed" mb="xs" style={{ whiteSpace: 'pre-wrap' }}>
-                {task.description}
+                {task.descriptionPreview}
               </Text>
             )}
             <Group gap="xs">

@@ -45,11 +45,11 @@ export const useCreateNote = (): UseMutationResult<Note, Error, { notebookId: st
 };
 
 // Hook for updating a note
-export const useUpdateNote = (): UseMutationResult<Note, Error, { id: string; note: CreateOrUpdateNoteData }, unknown> => {
+export const useUpdateNote = (): UseMutationResult<Note, Error, { id: string; note: Partial<CreateOrUpdateNoteData> }, unknown> => {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: ({ id, note }: { id: string; note: CreateOrUpdateNoteData }) => 
+    mutationFn: ({ id, note }: { id: string; note: Partial<CreateOrUpdateNoteData> }) => 
       updateNote(id, note),
     
     onSuccess: (data) => {

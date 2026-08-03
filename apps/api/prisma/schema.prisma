@@ -115,10 +115,15 @@ model Note {
   deletedAt  DateTime?  @map("deleted_at")
   pinnedAt   DateTime?  @map("pinned_at")
   shareToken String?    @unique @map("share_token") // present = note is publicly shared; the token is the public URL slug
+  // Set = this note IS a task's description, and is therefore hidden from every
+  // note listing (see noteIndexWhere and the `taskId: null` filters in
+  // NoteService/TagService/QuestionService). Reachable only through its task.
+  taskId     String?    @unique @map("task_id")
   media      Media[]
   notebook   Notebook   @relation(fields: [notebookId], references: [id])
   questions  Question[]
   tasks      Task[]
+  task       Task?      @relation("TaskDescription", fields: [taskId], references: [id])
   dropdownInstances DropdownInstance[]
   dataTables DataTable[]
 
@@ -149,6 +154,12 @@ enum TaskStatus {
 model Task {
   id            String              @id @default(uuid()) @map("id")
   title         String              @map("title")
+  /// DEPRECATED — read by nothing but `backfill-task-description-notes`, which
+  /// copies it into `descriptionNote`. Dropped in the follow-up release, not
+  /// this one: the container entrypoint runs `prisma db push` on start, while
+  /// backfills can only be run from a dev machine (docs/deployment.md), so
+  /// removing it here would take the column away before production had a chance
+  /// to migrate its 338 descriptions.
   description   String?             @map("description")
   dueDate       DateTime?           @map("due_date")
   status        TaskStatus          @default(TODO) @map("status")
@@ -156,9 +167,15 @@ model Task {
   updatedAt     DateTime            @updatedAt @map("updated_at")
   deletedAt     DateTime?           @map("deleted_at")
   userId        String              @map("user_id")
+  // The note this task was created *inside*. Distinct from descriptionNote, and
+  // still unpopulated by every writer — see §2.13 / U-5 in docs/note-editing.md.
   noteId        String?             @map("note_id")
   priority      TaskPriority        @default(MEDIUM) @map("priority")
   note          Note?               @relation(fields: [noteId], references: [id])
+  // The task's description, as a first-class note. The FK lives on Note.taskId so
+  // that hiding these notes is a column check rather than a join, and so that
+  // associateTasks (which prunes on Task.noteId) can never see them.
+  descriptionNote Note?             @relation("TaskDescription")
   user          User                @relation(fields: [userId], references: [id])
   statusHistory TaskStatusHistory[]
   completedAt   DateTime?           @map("completed_at")

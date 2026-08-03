@@ -17,6 +17,22 @@ export const QuestionExtension = Node.create({
 
   atom: true,
 
+  addOptions() {
+    return {
+      noteId: undefined as string | undefined,
+    }
+  },
+
+  // The node view used to read the note id from `useParams()`, so it worked on
+  // /notes/:noteId and silently no-opped anywhere else — including the task
+  // description editor, where a question could be inserted but never saved.
+  // Threaded through storage now, the way Dropdown and DataTable already are.
+  addStorage() {
+    return {
+      noteId: this.options.noteId as string | undefined,
+    }
+  },
+
   addInputRules() {
     return [
       nodeInputRule({

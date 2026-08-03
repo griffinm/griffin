@@ -13,6 +13,7 @@ import {
   noteIndexWhere,
   questionIndexWhere,
   tagIndexWhere,
+  taskIndexInclude,
   taskIndexWhere,
 } from "../search/indexDocuments";
 
@@ -154,7 +155,10 @@ const main = async () => {
       .filter(isNoteIndexable);
     let failed = await importAll(typesenseClient, 'notes', noteDocs);
 
-    const tasks = await prisma.task.findMany({ where: taskIndexWhere });
+    const tasks = await prisma.task.findMany({
+      where: taskIndexWhere,
+      include: taskIndexInclude,
+    });
     console.log(`Found ${tasks.length} tasks in database`);
     failed += await importAll(
       typesenseClient,

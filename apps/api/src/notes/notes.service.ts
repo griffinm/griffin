@@ -10,6 +10,7 @@ import { associateDropdownInstances } from "./associateDropdownInstances";
 import { associateDataTables } from "./associateDataTables";
 import { applyNotebookDefaultTags } from "./applyNotebookDefaultTags";
 import { buildNotePreview } from "./buildNotePreview";
+import { taskIndexInclude } from "../search/indexDocuments";
 import { Prisma, Tag } from "@prisma/client";
 
 // Fields returned by list endpoints — note `content` is intentionally omitted so the
@@ -72,6 +73,7 @@ export class NoteService {
     const notes = await this.prisma.note.findMany({
       where: {
         deletedAt: null,
+        taskId: null,
         notebook: {
           user: { id: userId },
           deletedAt: null,
@@ -87,6 +89,7 @@ export class NoteService {
     const notes = await this.prisma.note.findMany({
       where: {
         deletedAt: null,
+        taskId: null,
         notebook: {
           user: { id: userId },
           deletedAt: null,
@@ -107,6 +110,7 @@ export class NoteService {
       where: {
         notebook: { id: notebookId, user: { id: userId } },
         deletedAt: null,
+        taskId: null,
       },
       select: noteListSelect,
     });
@@ -181,13 +185,39 @@ export class NoteService {
       },
     });
 
-    this.searchService.addNote(updatedNote, userId);
+    // A description note is findable as its task, never as a note. addNote
+    // already refuses to index it; this is the other half — pushing the new text
+    // into the task's document so editing a description stays searchable.
+    if (updatedNote.taskId) {
+      await this.reindexOwningTask(updatedNote.taskId, userId);
+    } else {
+      this.searchService.addNote(updatedNote, userId);
+    }
+
     associateTasks(updatedNote, userId, this.prisma, this.logger);
     associateQuestions(updatedNote, userId, this.prisma, this.logger);
     associateDropdownInstances(updatedNote, this.prisma, this.logger);
     associateDataTables(updatedNote, this.prisma, this.logger);
 
     return updatedNote;
+  }
+
+  /**
+   * Re-index the task that owns a description note.
+   *
+   * Deliberately re-derived here rather than injected from TasksService:
+   * TasksModule already imports SearchModule, and reaching back into it from
+   * NotesModule would close a cycle for four lines of query.
+   */
+  private async reindexOwningTask(taskId: string, userId: string) {
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, userId, deletedAt: null },
+      include: taskIndexInclude,
+    });
+
+    if (task) {
+      this.searchService.addObject({ userId, type: 'task', id: task.id, object: task });
+    }
   }
 
   async create(data: CreateDto, notebookId: string, userId: string) {

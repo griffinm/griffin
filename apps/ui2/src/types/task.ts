@@ -11,7 +11,13 @@ export interface Task {
   id: string;
   userId: string;
   title: string;
-  description?: string;
+  /**
+   * The description is a first-class Note now. `descriptionNoteId` is what the
+   * editor mounts against; `descriptionPreview` is the one-line excerpt list
+   * rows render. The body is fetched separately via `useNote`.
+   */
+  descriptionNoteId?: string | null;
+  descriptionPreview?: string | null;
   dueDate?: Date;
   completedAt?: Date | null;
   createdAt: Date;

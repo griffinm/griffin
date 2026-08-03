@@ -6,7 +6,7 @@ import { createTask, updateTask, addTagToTask, removeTagFromTask } from "@/api/t
 import { notifications } from "@mantine/notifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTask } from "@/hooks/useTasks";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IconExternalLink, IconX } from "@tabler/icons-react";
 
@@ -23,9 +23,14 @@ export function TaskModal({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   
+  // A task created in this modal stays open, now as an edit. The description is
+  // a note that only exists once the task does, so closing on create would mean
+  // you could never write one in the same pass.
+  const [createdTaskId, setCreatedTaskId] = useState<string | null>(null);
+
   // Fetch full task data including statusHistory when editing an existing task
-  const { data: fullTask } = useTask(task?.id || '');
-  
+  const { data: fullTask } = useTask(task?.id || createdTaskId || '');
+
   // Use fullTask if available (editing), otherwise use the prop task (creating)
   const taskData = fullTask || task;
 
@@ -43,15 +48,20 @@ export function TaskModal({
     }
   }, [open, task?.id, queryClient]);
 
+  // Forget the task created last time, so reopening for "New task" is blank.
+  useEffect(() => {
+    if (!open) setCreatedTaskId(null);
+  }, [open]);
+
   const handleSubmit = async (formData: TaskFormData) => {
     try {
       let taskId: string;
       
       if (taskData?.id) {
         // Update existing task
+        // No description: it is a note now, autosaved by the editor in TaskForm.
         await updateTask(taskData.id, {
           title: formData.title,
-          description: formData.description,
           dueDate: formData.dueDate,
           priority: formData.priority,
           status: formData.status,
@@ -89,9 +99,10 @@ export function TaskModal({
         });
       } else {
         // Create new task
+        // The API creates the description note alongside the task, so the form
+        // can mount its editor as soon as this returns.
         const newTask = await createTask({
           title: formData.title,
-          description: formData.description,
           dueDate: formData.dueDate,
           priority: formData.priority,
           status: formData.status,
@@ -105,22 +116,25 @@ export function TaskModal({
           }
         }
         
+        // Stay open on the new task rather than closing: its description note
+        // only exists now, so this is the first moment the editor can be shown.
+        setCreatedTaskId(taskId);
+
         notifications.show({
-          title: 'Success',
-          message: 'Task created successfully',
+          title: 'Task created',
+          message: 'You can write its description now',
           color: 'green',
         });
       }
-      
+
       // Invalidate all task queries to refetch data
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      
+
       // If we're editing a task, invalidate its specific query
       if (taskData?.id) {
         await queryClient.invalidateQueries({ queryKey: ['task', taskData.id] });
+        onClose();
       }
-      
-      onClose();
     } catch (error) {
       console.error('Error saving task:', error);
       notifications.show({

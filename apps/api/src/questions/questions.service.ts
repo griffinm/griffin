@@ -25,6 +25,10 @@ export class QuestionsService {
         deletedAt: null,
         note: {
           deletedAt: null,
+          // A question asked inside a task's description belongs to that task.
+          // Without this it lands on the dashboard's unanswered card linking to
+          // /notes/:id — a route that renders a bare description note.
+          taskId: null,
         },
         ...this.getAnsweredWhereClause(includeAnswered),
       },

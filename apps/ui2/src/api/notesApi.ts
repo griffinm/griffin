@@ -24,7 +24,9 @@ export const createNote = async (notebookId: string, note: CreateOrUpdateNoteDat
   return response.data;
 };
 
-export const updateNote = async (id: string, note: CreateOrUpdateNoteData): Promise<Note> => {
+// Partial: the API's UpdateDto is a PartialType, and a content-only autosave
+// should not have to resend the title it is not changing.
+export const updateNote = async (id: string, note: Partial<CreateOrUpdateNoteData>): Promise<Note> => {
   const response = await baseClient.patch<Note>(`/notes/${id}`, note);
   return response.data;
 };

@@ -30,7 +30,7 @@ export function Component(props: NodeViewProps) {
       fetchTaskById(props.node.attrs.taskId).then((task) => {
         setTitle(task.title);
         setDueDate(task.dueDate ? new Date(task.dueDate) : new Date());
-        setDescription(task.description || '');
+        setDescription(task.descriptionPreview || '');
         setCompleted(task.completedAt !== null);
         setPriority(task.priority);
       })
@@ -42,10 +42,6 @@ export function Component(props: NodeViewProps) {
     setCompleted(newCompleted);
     if (props.node.attrs.taskId) {
       updateTask(props.node.attrs.taskId, {
-        title,
-        dueDate,
-        description,
-        priority,
         status: newCompleted ? 'COMPLETED' : 'TODO',
       })
     }
@@ -58,7 +54,6 @@ export function Component(props: NodeViewProps) {
       createTask({
         title,
         dueDate,
-        description,
         priority,
         status: 'TODO',
       }).then((task) => {
@@ -71,7 +66,6 @@ export function Component(props: NodeViewProps) {
       updateTask(props.node.attrs.taskId, {
         title,
         dueDate,
-        description,
         priority,
       })
     }
@@ -106,14 +100,14 @@ export function Component(props: NodeViewProps) {
           </div>
         </div>
         
-        <Textarea
-          placeholder="Task description (optional)"
-          size="sm"
-          onChange={(e) => setDescription(e.target.value)}
-          value={description}
-          minRows={2}
-          maxRows={4}
-        />
+        {/* Read-only. A task's description is a full note now, edited on the
+            task itself — this legacy node has no editor to give it, and an
+            editable box here would silently discard what was typed into it. */}
+        {description && (
+          <div className="rounded bg-[var(--mantine-color-body)] px-2 py-1.5 text-xs text-[var(--mantine-color-dimmed)]">
+            {description}
+          </div>
+        )}
         
         <div className="flex flex-row gap-2 items-center justify-between">
           <DatePickerInput

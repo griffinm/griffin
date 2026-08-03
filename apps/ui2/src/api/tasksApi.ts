@@ -30,9 +30,15 @@ export const updateTaskStatus = async (id: string, status: string): Promise<Task
   return response.data;
 };
 
+/**
+ * No `description`: a task's description is a Note, edited through
+ * `PATCH /notes/:id`. Sending one here would be silently dropped by the API's
+ * `whitelist: true` ValidationPipe rather than rejected, so its absence from
+ * this type is the only thing stopping a status-only write from blanking a
+ * description.
+ */
 export interface CreateOrUpdateTaskData {
   title: string;
-  description?: string;
   dueDate?: Date;
   priority: string;
   status?: string;
@@ -43,7 +49,10 @@ export const createTask = async (task: CreateOrUpdateTaskData): Promise<Task> =>
   return response.data;
 };
 
-export const updateTask = async (id: string, task: CreateOrUpdateTaskData): Promise<Task> => {
+// Partial: UpdateTaskDto is all-optional server-side, and the kanban/row/detail
+// quick-edits should PATCH the one field they changed rather than echoing the
+// whole task back.
+export const updateTask = async (id: string, task: Partial<CreateOrUpdateTaskData>): Promise<Task> => {
   const response = await baseClient.patch<Task>(`/tasks/${id}`, task);
   return response.data;
 };

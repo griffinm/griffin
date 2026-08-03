@@ -46,10 +46,25 @@ export class TaskEntity {
   @Expose()
   title: string;
 
+  /**
+   * The task's description is a first-class Note, joined by `Note.taskId`. The
+   * id is what the editor mounts against; the preview is the one-line excerpt
+   * list rows render. The body itself is fetched through `GET /notes/:id`, so it
+   * never rides along on a task list.
+   *
+   * Both are flattened from the joined note by `TasksService.withDescription` —
+   * not by a `@Transform`, which would never fire through this class's
+   * `instanceToPlain` constructor.
+   */
   @IsString()
   @IsOptional()
   @Expose()
-  description?: string;
+  descriptionNoteId?: string | null;
+
+  @IsString()
+  @IsOptional()
+  @Expose()
+  descriptionPreview?: string | null;
 
   @IsDateString()
   @IsOptional()

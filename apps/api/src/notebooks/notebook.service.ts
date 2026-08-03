@@ -161,7 +161,7 @@ export class NotebookService {
 
     const descendantNotebookIds = await this.getDescendantNotebookIds(notebookId, userId);
     const notes = await this.prisma.note.findMany({
-      where: { notebookId: { in: descendantNotebookIds }, deletedAt: null },
+      where: { notebookId: { in: descendantNotebookIds }, deletedAt: null, taskId: null },
       select: { id: true, notebookId: true },
     });
 
@@ -192,7 +192,7 @@ export class NotebookService {
   private async getDescendantNoteIds(notebookId: string, userId: string): Promise<string[]> {
     const notebookIds = await this.getDescendantNotebookIds(notebookId, userId);
     const notes = await this.prisma.note.findMany({
-      where: { notebookId: { in: notebookIds }, deletedAt: null },
+      where: { notebookId: { in: notebookIds }, deletedAt: null, taskId: null },
       select: { id: true },
     });
     return notes.map(n => n.id);

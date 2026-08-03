@@ -57,11 +57,23 @@ const ACTION_NODE: Record<string, string> = {
   dataTable: 'dataTable',
 }
 
+// Nodes that create a backing row keyed to the note. The schema check above is
+// not enough for these: Editor.tsx registers all three unconditionally, so a
+// schema-only gate offered nodes that could never create their row. Gate on the
+// note id the extension actually received instead.
+const ACTION_STORAGE: Record<string, string> = {
+  dropdown: 'dropdown',
+  dataTable: 'dataTable',
+  question: 'question',
+}
+
 export const AtMenuList = forwardRef<AtMenuListRef, AtMenuListProps>(
   ({ query, command, editor, range }, ref) => {
-    const availableActions = EDITOR_ACTIONS.filter(
-      (action) => !!editor.schema.nodes[ACTION_NODE[action.id]],
-    )
+    const availableActions = EDITOR_ACTIONS.filter((action) => {
+      if (!editor.schema.nodes[ACTION_NODE[action.id]]) return false
+      const storageKey = ACTION_STORAGE[action.id]
+      return !storageKey || !!editor.storage?.[storageKey]?.noteId
+    })
     // When linking notes is all this editor can do, the actions stage would be
     // a one-item menu — skip straight to the note search instead.
     const [mode, setMode] = useState<Mode>(() =>

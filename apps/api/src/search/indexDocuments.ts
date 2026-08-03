@@ -23,12 +23,21 @@ import { extractNoteText } from '../notes/extractNoteText';
 // notebooks; they are invisible to every list endpoint, so search is the only
 // way to reach them. Filtering on the notebook would strand them.
 
-export const noteIndexWhere: Prisma.NoteWhereInput = { deletedAt: null };
+// `taskId: null` keeps task-description notes out of the notes collection. They
+// are notes in every other respect, but they belong to a task and must surface
+// as that task — see buildTaskDocument, which indexes their text under the
+// task's `description`. This constant is shared by both rebuild paths
+// (SearchService.rebuildIndex and scripts/refresh-typesense.ts), so they cannot
+// disagree; the incremental path is guarded separately in SearchService.addNote.
+export const noteIndexWhere: Prisma.NoteWhereInput = { deletedAt: null, taskId: null };
 export const noteIndexInclude = {
   notebook: { select: { userId: true } },
 } satisfies Prisma.NoteInclude;
 
 export const taskIndexWhere: Prisma.TaskWhereInput = { deletedAt: null };
+export const taskIndexInclude = {
+  descriptionNote: { select: { content: true } },
+} satisfies Prisma.TaskInclude;
 export const tagIndexWhere: Prisma.TagWhereInput = { deletedAt: null };
 export const questionIndexWhere: Prisma.QuestionWhereInput = {
   deletedAt: null,
@@ -97,11 +106,23 @@ export interface TaskDocument {
   dueDate?: number;
 }
 
-export function buildTaskDocument(task: Task, userId: string): TaskDocument {
+/**
+ * A task carrying the note that holds its description. Callers must include it
+ * (`taskIndexInclude`) — a task fetched without it indexes an empty description,
+ * which reads as "this task has no body" rather than as a bug.
+ */
+export type TaskWithDescription = Task & {
+  descriptionNote?: { content: string | null } | null;
+};
+
+export function buildTaskDocument(task: TaskWithDescription, userId: string): TaskDocument {
   return {
     id: task.id,
     title: task.title ?? '',
-    description: task.description ?? '',
+    // The description is a first-class note now, so it arrives as TipTap HTML
+    // and goes through the same extract-then-escape path the notes collection
+    // uses. Typesense stores plain text either way.
+    description: escapeIndexText(extractNoteText(task.descriptionNote?.content)),
     userId,
     status: task.status,
     priority: task.priority,

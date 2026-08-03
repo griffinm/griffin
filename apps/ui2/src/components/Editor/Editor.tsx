@@ -72,7 +72,6 @@ const baseExtensions = [
   }),
   ResizableImage,
   TaskExtension,
-  QuestionExtension,
   PromptExtension,
   NoteLinkExtension,
 ];
@@ -104,6 +103,9 @@ function EditorBridge({
     }
     if (editor.storage?.dataTable) {
       editor.storage.dataTable.noteId = noteId;
+    }
+    if (editor.storage?.question) {
+      editor.storage.question.noteId = noteId;
     }
   }, [editor, noteId]);
 
@@ -155,6 +157,7 @@ export function Editor({
       ...baseExtensions,
       DropdownExtension.configure({ noteId }),
       DataTableExtension.configure({ noteId }),
+      QuestionExtension.configure({ noteId }),
     ],
     [noteId],
   );

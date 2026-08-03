@@ -8,13 +8,15 @@ import { StatusSelect } from "./StatusSelect";
 import { IconCheck, IconX } from "@tabler/icons-react";
 import '@mantine/dates/styles.css';
 import { getDatePresets } from "./utils";
-import { Editor } from "@/components/Editor";
+import { Editor, InsertMenu } from "@/components/Editor";
+import { Editor as TiptapEditor } from '@tiptap/core';
 import { StatusHistory } from "@/components/tasks/StatusHistory";
 import { TagManager } from "@/components/TagManager";
+import { useNote } from "@/hooks/useNotes";
+import { useNoteAutosave } from "@/hooks/useNoteAutosave";
 
 export interface TaskFormData {
   title: string;
-  description?: string;
   dueDate: Date;
   priority: TaskPriority;
   status: TaskStatus;
@@ -31,15 +33,27 @@ export function TaskForm({
   onCancel?: () => void,
 }) {
   const [title, setTitle] = useState(task?.title || '');
-  const [description, setDescription] = useState(task?.description || '');
   const [dueDate, setDueDate] = useState(task?.dueDate ? new Date(task.dueDate) : new Date());
   const [priority, setPriority] = useState(task?.priority || TaskPriority.MEDIUM);
   const [status, setStatus] = useState(task?.status || TaskStatus.TODO);
   const [tags, setTags] = useState<Tag[]>(task?.tags || []);
+  // The Insert menu renders outside the field, so it needs the live editor.
+  const [editor, setEditor] = useState<TiptapEditor | null>(null);
+
+  // The description is a real note: it loads and saves on its own, through the
+  // same path any other note uses, and is not part of this form's submit. An
+  // unsaved new task has no note yet — the editor appears once it is created.
+  const descriptionNoteId = task?.descriptionNoteId ?? undefined;
+  const { data: descriptionNote } = useNote(descriptionNoteId ?? '', {
+    enabled: !!descriptionNoteId,
+  });
+  // Closing the modal unmounts mid-debounce, so a pending edit is written out
+  // rather than dropped.
+  const { onUpdate } = useNoteAutosave(descriptionNoteId, { flushOnUnmount: true });
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    onSubmit?.({ title, description, dueDate, priority, status, tags });
+    onSubmit?.({ title, dueDate, priority, status, tags });
   };
 
   return (
@@ -71,12 +85,28 @@ export function TaskForm({
               }}
             />
             <div className="w-full min-w-0">
-              <Editor
-                value={description}
-                onChange={setDescription}
-                minHeight="180px"
-                maxHeight="340px"
-              />
+              {descriptionNoteId ? (
+                <>
+                  <div className="mb-1 flex justify-end">
+                    <InsertMenu editor={editor} noteId={descriptionNoteId} />
+                  </div>
+                  <Editor
+                    // Content is initial-only in mui-tiptap, so the note id keys
+                    // the mount the same way NoteView does.
+                    key={descriptionNoteId}
+                    value={descriptionNote?.content ?? ''}
+                    onUpdate={onUpdate}
+                    onEditorReady={setEditor}
+                    noteId={descriptionNoteId}
+                    minHeight="180px"
+                    maxHeight="340px"
+                  />
+                </>
+              ) : (
+                <div className="rounded border border-dashed border-[var(--at-line)] px-3 py-6 text-sm text-[var(--mantine-color-dimmed)]">
+                  Save the task to start writing its description.
+                </div>
+              )}
             </div>
           </div>
 

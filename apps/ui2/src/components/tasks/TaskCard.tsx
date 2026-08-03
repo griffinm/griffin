@@ -41,14 +41,9 @@ export function TaskCard({ task, showStatusControl = true, dragHandle }: TaskCar
 
   const persist = async (changes: Partial<Pick<Task, 'priority' | 'status'>>, label: string) => {
     try {
-      await updateTask(task.id, {
-        title: task.title,
-        description: task.description,
-        dueDate: task.dueDate,
-        priority: task.priority,
-        status: task.status,
-        ...changes,
-      });
+      // Only what changed. Echoing the whole task back is how a priority tweak
+      // could overwrite a field it never touched.
+      await updateTask(task.id, changes);
       notifications.show({ title: 'Success', message: `Task ${label} updated`, color: 'green' });
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error) {

@@ -16,6 +16,7 @@ import { ConversationItemRole, ConversationStatus } from '@prisma/client';
 import { LLM_QUEUE } from '../queue/queue.module';
 import { LlmMessageJobData } from './llm.processor';
 import { extractNoteText } from '../notes/extractNoteText';
+import { plainTextToHtml } from '../common/html';
 
 // Configuration constants
 const MAX_TOOL_ITERATIONS = 5;
@@ -715,14 +716,19 @@ IMPORTANT: When you use tools that return visual results (like searching notes o
       func: async ({ title, description, dueDate, priority }) => {
         this.logger.debug(`Creating task: ${title}`);
         try {
-          const task = await this.tasksService.create(userId, {
-            title,
-            description: description || null,
-            dueDate: dueDate ? new Date(dueDate) : null,
-            priority: priority || 'MEDIUM',
-            status: 'TODO',
-            noteId: null,
-          });
+          // The description becomes the task's note. The tool still speaks in
+          // plain text — wrap it so the note holds valid TipTap HTML.
+          const task = await this.tasksService.create(
+            userId,
+            {
+              title,
+              dueDate: dueDate ? new Date(dueDate) : null,
+              priority: priority || 'MEDIUM',
+              status: 'TODO',
+              noteId: null,
+            },
+            description ? plainTextToHtml(description) : null,
+          );
 
           return {
             success: true,
@@ -732,7 +738,7 @@ IMPORTANT: When you use tools that return visual results (like searching notes o
               data: {
                 id: task.id,
                 title: task.title,
-                description: task.description,
+                description: description || null,
                 dueDate: task.dueDate,
                 priority: task.priority,
                 status: task.status,
@@ -824,11 +830,21 @@ IMPORTANT: When you use tools that return visual results (like searching notes o
           const updateData: any = {};
           if (status) updateData.status = status;
           if (title) updateData.title = title;
-          if (description !== undefined) updateData.description = description;
           if (priority) updateData.priority = priority;
           if (dueDate) updateData.dueDate = new Date(dueDate);
 
           const updatedTask = await this.tasksService.update(taskId, userId, updateData);
+
+          // The description is a note, so it is written through its own path
+          // rather than as a task column. After the update, so a failed task
+          // update does not leave a rewritten description behind.
+          if (description !== undefined) {
+            await this.tasksService.setDescription(
+              taskId,
+              userId,
+              plainTextToHtml(description) ?? '',
+            );
+          }
 
           return {
             success: true,

@@ -97,6 +97,7 @@ const extensions = useMemo(
     ...baseExtensions,
     DropdownExtension.configure({ noteId }),
     DataTableExtension.configure({ noteId }),
+    QuestionExtension.configure({ noteId }),
   ],
   [noteId],
 );
@@ -246,10 +247,16 @@ your command, and give it a `rightSection` hint if the node also has an input-ru
 </Menu.Item>
 ```
 
-Nodes that create a backing row keyed to the note (DataTable, Dropdown) go below the
-`This note only` label and are gated on `noteId` — the task-description editor mounts
-`<Editor>` with no `noteId`, and offering them there produces a node that can never
-create its row.
+Nodes that create a backing row keyed to the note (DataTable, Dropdown, Question) go below
+the `This note only` label and are gated on `noteId`, because a node offered without one can
+never create its row.
+
+Every editor in the app now has a real `noteId`: a task's description is itself a Note
+(`Note.taskId`), so `TaskForm` mounts `<Editor noteId={task.descriptionNoteId}>` exactly as
+`NoteView` does. The gate still matters for reduced editors — a DataTable rich-text cell
+registers only NoteLink — and it must be read from **storage, not the schema**
+(`!!editor.storage.dropdown?.noteId`): `Editor.tsx` registers all three unconditionally, so a
+schema-only check is always true and offers nodes that cannot work.
 
 `InsertMenu` is temporary: the `/` command menu (T2-2) replaces it, and both it and its
 call site are deleted then. Selection-time formatting lives in
@@ -551,7 +558,16 @@ does.
   the React component and `updateAttributes`. Don't expect the user to type inside them.
 - **`noteId`-gated features:** image paste/drop/upload in `Editor.tsx` only work when the
   editor is given a `noteId` prop. If a new plugin needs the current note, thread it the
-  same way rather than assuming it's available.
+  same way rather than assuming it's available. **Never read it from the router** — Question
+  used `useParams()` and so silently no-opped in every host that is not `/notes/:noteId`,
+  which included the task-description editor for as long as it existed.
+- **Never create a backing row with `mutate` + per-call callbacks.** React Query drops those
+  callbacks when the component unmounts mid-flight, and StrictMode's double-mount does that
+  on every insert — so the row is created and its id is never written back to the node. The
+  next save then hands the `associate*` pruner HTML with no id in it and the row is
+  soft-deleted a beat after it was created. Use `mutateAsync().then(...)`: the promise
+  resolves regardless, and `updateAttributes` belongs to the NodeView, which survives the
+  remount. DataTable, Dropdown and Question all do this.
 - **`.configure()` replaces the whole `suggestion` object.** NoteLink re-implements
   Mention's default `command` because configuring `suggestion` does not merge with the
   inherited one. If you extend a configurable extension, re-supply every sub-field you

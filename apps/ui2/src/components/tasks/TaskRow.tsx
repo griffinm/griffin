@@ -9,19 +9,6 @@ import { updateTask } from '@/api/tasksApi';
 import { notifications } from '@mantine/notifications';
 import { useQueryClient } from '@tanstack/react-query';
 
-/** Strip HTML to a single-line plain-text excerpt for the row's secondary line. */
-function excerpt(html?: string): string {
-  if (!html) return '';
-  return html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 export function TaskRow({
   task,
   setActiveTask,
@@ -31,19 +18,16 @@ export function TaskRow({
   activeTask?: Task | null;
 }) {
   const queryClient = useQueryClient();
-  const desc = excerpt(task.description);
+  // The API builds this from the description note with the same buildNotePreview
+  // every note card uses, so the row no longer strips HTML by hand.
+  const desc = task.descriptionPreview ?? '';
   const tags = task.tags ?? [];
 
   const persist = async (changes: Partial<Pick<Task, 'priority' | 'status'>>, label: string) => {
     try {
-      await updateTask(task.id, {
-        title: task.title,
-        description: task.description,
-        dueDate: task.dueDate,
-        priority: task.priority,
-        status: task.status,
-        ...changes,
-      });
+      // Only what changed. Echoing the whole task back is how a priority tweak
+      // could overwrite a field it never touched.
+      await updateTask(task.id, changes);
       notifications.show({ title: 'Success', message: `Task ${label} updated`, color: 'green' });
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
     } catch (error) {

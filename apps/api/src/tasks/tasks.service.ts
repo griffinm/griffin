@@ -7,6 +7,14 @@ import { NewTaskDto } from './dto/new.dto';
 import { FilterDto } from './dto/filter.dto';
 import { TaskEntity } from './dto/task.entity';
 import { SearchService } from '../search/search.service';
+import { buildNotePreview } from '../notes/buildNotePreview';
+import { extractNoteText } from '../notes/extractNoteText';
+import { pruneNoteChildren } from '../notes/pruneNoteChildren';
+import {
+  createDescriptionNote,
+  descriptionNoteIndexSelect,
+  descriptionNoteSelect,
+} from './descriptionNote';
 
 @Injectable()
 export class TasksService {
@@ -54,6 +62,36 @@ export class TasksService {
     }));
   }
 
+  /**
+   * Flatten the joined description note onto the shape the API returns.
+   *
+   * Every task-returning path runs through this so `descriptionNoteId` is
+   * present whether the caller hit a list endpoint, a detail endpoint, or the
+   * raw-Prisma POST/PATCH responses the controller does not serialize.
+   *
+   * `descriptionPreview` is deliberately **plain text**, unlike `Note.preview`
+   * which is a well-formed HTML excerpt for note cards. Its two consumers — the
+   * task row's secondary line and the dashboard hover card — both render it as
+   * text, so handing them HTML would print the tags. Derived from the note's
+   * preview rather than its content so the large column stays in the database.
+   */
+  private withDescription<
+    T extends { description?: string | null; descriptionNote?: { id: string; preview: string | null } | null },
+  >(task: T) {
+    // `description` is the deprecated column; drop it so no response carries a
+    // field that is always null and about to disappear.
+    const { descriptionNote, description: _deprecated, ...rest } = task;
+    const preview = descriptionNote?.preview
+      ? extractNoteText(descriptionNote.preview).replace(/\s+/g, ' ').trim()
+      : '';
+
+    return {
+      ...rest,
+      descriptionNoteId: descriptionNote?.id ?? null,
+      descriptionPreview: preview || null,
+    };
+  }
+
   async filter(userId: string, filter: FilterDto): Promise<TaskEntity[]> {
     this.logger.debug(`Filtering tasks for user ${userId}; filter: ${JSON.stringify(filter)}`);
     const whereClause = {
@@ -72,7 +110,10 @@ export class TasksService {
     if (filter.search) {
       searchClauses = [
         { title: { contains: filter.search, mode: 'insensitive' } },
-        { description: { contains: filter.search, mode: 'insensitive' } },
+        // The description lives on the joined note now. This is the Prisma
+        // fallback; the Typesense `tasks` collection is still the primary path
+        // and is fed the same text via buildTaskDocument.
+        { descriptionNote: { content: { contains: filter.search, mode: 'insensitive' } } },
       ];
     }
 
@@ -117,13 +158,14 @@ export class TasksService {
       orderBy: this.ordering(filter.sortBy, filter.sortOrder, filter.status),
       take: filter.resultsPerPage,
       skip: (filter.page - 1) * filter.resultsPerPage,
+      include: { descriptionNote: { select: descriptionNoteSelect } },
     });
     
     // Add tags to tasks
     const tasksWithTags = await this.addTagsToTasks(tasks);
-    
+
     const objs = tasksWithTags.map((task) => {
-      return new TaskEntity(task);
+      return new TaskEntity(this.withDescription(task));
     });
 
     return objs;
@@ -138,6 +180,7 @@ export class TasksService {
             changedAt: 'desc',
           },
         },
+        descriptionNote: { select: descriptionNoteSelect },
       },
     });
     if (!task) {
@@ -146,7 +189,7 @@ export class TasksService {
     
     // Add tags
     const tasksWithTags = await this.addTagsToTasks([task]);
-    return tasksWithTags[0] as Task;
+    return this.withDescription(tasksWithTags[0]) as unknown as Task;
   }
 
   async deleteById(id: string, userId: string): Promise<Task> {
@@ -154,6 +197,31 @@ export class TasksService {
       where: { id, userId },
       data: { deletedAt: new Date() },
     });
+
+    // The description note goes with the task, and its children go with it —
+    // otherwise a question asked inside a description outlives every surface
+    // that could reach it, which is §2.14 repeated on a new path.
+    const descriptionNote = await this.prisma.note.findUnique({
+      where: { taskId: id },
+      select: { id: true, deletedAt: true },
+    });
+
+    if (descriptionNote && !descriptionNote.deletedAt) {
+      // Prune before the tombstone: three of the associate* helpers scope on
+      // `note: { deletedAt: null }`, and pruneNoteChildren is the delete-time
+      // counterpart that does not.
+      await pruneNoteChildren(descriptionNote.id, userId, this.prisma, this.logger);
+      await this.prisma.note.update({
+        where: { id: descriptionNote.id },
+        data: { deletedAt: new Date(), shareToken: null },
+      });
+      this.searchService.removeNote(descriptionNote.id);
+    }
+
+    // Task delete never deindexed, so completed-and-deleted tasks stayed
+    // searchable forever.
+    this.searchService.removeTask(id);
+
     return task;
   }
 
@@ -161,11 +229,13 @@ export class TasksService {
     const tasks = await this.prisma.task.findMany({
       where: { userId, deletedAt: null },
       orderBy: this.ordering(),
+      include: { descriptionNote: { select: descriptionNoteSelect } },
     });
     
     // Add tags
-    const tasksWithTags = await this.addTagsToTasks(tasks);
-    return tasksWithTags as Task[];
+    return this.addTagsToTasks(tasks).then((withTags) =>
+      withTags.map((task) => this.withDescription(task)),
+    ) as unknown as Task[];
   }
 
   async getCountForUser(userId: string): Promise<number> {
@@ -197,8 +267,18 @@ export class TasksService {
     const updatedTask = await this.prisma.task.update({
       where: { id, userId },
       data: updateData,
+      include: { descriptionNote: { select: descriptionNoteSelect } },
     });
-    
+
+    // Keep the description note's title in step so the note is self-describing
+    // if it is ever inspected directly.
+    if (task.title && task.title !== existingTask.title && updatedTask.descriptionNote) {
+      await this.prisma.note.update({
+        where: { id: updatedTask.descriptionNote.id },
+        data: { title: task.title },
+      });
+    }
+
     // If status has changed, create a status history entry
     if (task.status && task.status !== existingTask.status) {
       await this.prisma.taskStatusHistory.create({
@@ -209,23 +289,20 @@ export class TasksService {
       });
     }
 
-    // Add the task to the search index
-    this.searchService.addObject({
-      userId,
-      type: 'task',
-      id: existingTask.id,
-      object: existingTask,
-    })
-    
-    return updatedTask;
+    // Index the row we just wrote. This used to pass `existingTask` — the
+    // pre-update row — so editing a task rewrote its old document and no edit
+    // was ever findable.
+    await this.indexTask(id, userId);
+
+    return this.withDescription(updatedTask) as unknown as Task;
   }
 
-  async create(userId: string, task: NewTaskDto): Promise<Task> {
+  async create(userId: string, task: NewTaskDto, descriptionHtml?: string): Promise<Task> {
     this.logger.debug("Adding new task")
     const createdTask = await this.prisma.task.create({
       data: { ...task, userId },
     });
-    
+
     // Create initial status history entry
     await this.prisma.taskStatusHistory.create({
       data: {
@@ -234,14 +311,65 @@ export class TasksService {
       },
     });
 
-    this.searchService.addObject({
-      userId,
-      type: 'task',
-      id: createdTask.id,
-      object: createdTask,
-    })
-    
-    return createdTask;
+    // Every task owns a description note from birth, so the editor never has to
+    // handle a missing one and there is no create-on-first-keystroke race.
+    const descriptionNote = await createDescriptionNote(
+      createdTask,
+      this.prisma,
+      descriptionHtml ?? null,
+    );
+
+    await this.indexTask(createdTask.id, userId);
+
+    return this.withDescription({
+      ...createdTask,
+      descriptionNote: { id: descriptionNote.id, preview: descriptionNote.preview },
+    }) as unknown as Task;
+  }
+
+  /**
+   * Replace a task's description. Used by the AI chat's `update_task` tool,
+   * which is the one caller that still speaks in descriptions rather than notes —
+   * the UI edits the note directly through `PATCH /notes/:id`.
+   */
+  async setDescription(id: string, userId: string, html: string): Promise<void> {
+    const task = await this.prisma.task.findUnique({
+      where: { id, userId },
+      select: { id: true, title: true, userId: true, descriptionNote: { select: { id: true } } },
+    });
+
+    if (!task) {
+      throw new NotFoundException('Task not found');
+    }
+
+    if (task.descriptionNote) {
+      await this.prisma.note.update({
+        where: { id: task.descriptionNote.id },
+        data: { content: html, preview: buildNotePreview(html), version: { increment: 1 } },
+      });
+    } else {
+      await createDescriptionNote(task, this.prisma, html);
+    }
+
+    await this.indexTask(id, userId);
+  }
+
+  /**
+   * Re-read the task with its description text and push it to Typesense.
+   *
+   * Always refetches rather than indexing a row a caller happens to be holding:
+   * the description now lives on a joined note, and a caller that forgot to
+   * include it would silently blank the `description` field in the index.
+   */
+  async indexTask(id: string, userId: string): Promise<void> {
+    const task = await this.prisma.task.findFirst({
+      where: { id, userId, deletedAt: null },
+      include: { descriptionNote: { select: descriptionNoteIndexSelect } },
+    });
+
+    if (!task) return;
+
+    this.searchService.addObject({ userId, type: 'task', id, object: task });
   }
 
   private ordering(sortBy?: string, sortOrder?: string, status?: string): Prisma.TaskOrderByWithRelationInput[] {

@@ -3,13 +3,15 @@ import { IconHelp, IconSquare, IconSquareCheck } from '@tabler/icons-react';
 import { useEffect, useState, useRef } from "react";
 import { Button, TextInput } from "@mantine/core";
 import { useCreateQuestion, useNoteQuestions, useUpdateQuestion } from '@/hooks/useQuestions';
-import { useParams } from 'react-router-dom';
 import type { NodeViewProps } from '@tiptap/react';
 import type { UpdateQuestionData } from '@/api/questionsApi';
 
 export function Component(props: NodeViewProps) {
-  const { noteId } = useParams<{ noteId: string }>();
-  const { node, updateAttributes } = props;
+  const { node, updateAttributes, editor } = props;
+  // Read from the editor, not from the route. A task's description is a real
+  // note that is edited at /tasks/:taskId, where a `noteId` route param does not
+  // exist — this node used to no-op there rather than fail visibly.
+  const noteId = editor.storage?.question?.noteId as string | undefined;
 
   // Attributes are strings by contract, but a document parsed before the
   // extension declared `parseHTML` can still be holding a coerced Number or
@@ -32,30 +34,32 @@ export function Component(props: NodeViewProps) {
     : undefined;
   const hydratedRef = useRef(false)
 
+  // Create the backing row for a freshly inserted node, then persist its id back
+  // onto the node.
+  //
+  // Uses mutateAsync rather than mutate-with-callbacks, for the reason
+  // DataTable/Component.tsx already documents: per-call callbacks are dropped
+  // when the React component unmounts mid-flight, and StrictMode's double-mount
+  // does exactly that on every insert. So the row was created and `questionId`
+  // was never written — the node kept `questionid=""`, and the next autosave
+  // then handed associateQuestions HTML with no id in it, which soft-deleted the
+  // row that had just been created. Every question inserted into any note died
+  // that way. A promise resolves regardless of the remount, and updateAttributes
+  // belongs to the TipTap NodeView, which survives it.
   useEffect(() => {
     if (!questionId && noteId && !loadingRef.current) {
       loadingRef.current = true
-      createQuestionMutation.mutate(
-        {
-          noteId,
-          data: {
-            question: questionContent,
-            noteId,
-          }
-        },
-        {
-          onSuccess: (question) => {
-            updateAttributes({
-              questionId: question.id,
-            })
-          },
-          onSettled: () => {
-            loadingRef.current = false
-          }
-        }
-      )
+      createQuestionMutation
+        .mutateAsync({ noteId, data: { question: questionContent, noteId } })
+        .then((question) => updateAttributes({ questionId: question.id }))
+        .catch(() => {
+          // Creation failed; the mutation hook already notified the user.
+        })
+        .finally(() => {
+          loadingRef.current = false
+        })
     }
-  }, [questionId, questionContent, noteId, createQuestionMutation, updateAttributes])
+  }, [questionId, questionContent, noteId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // U-2: nothing ever read the row back, so an answer written from the dashboard
   // left this node showing an empty box — and the next Save wrote that empty
