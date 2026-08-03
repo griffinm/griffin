@@ -56,6 +56,27 @@ export class QuestionsService {
     return objs;
   }
 
+  /**
+   * Every question on one note, answered or not. The `<question>` node views
+   * hydrate from this — they hold a copy of the question and answer in note
+   * HTML, and the row is the side that the dashboard and the questions view
+   * write to. Scoped by userId as well as noteId so it cannot read across users.
+   */
+  async getManyForNote(userId: string, noteId: string): Promise<QuestionEntity[]> {
+    const questions = await this.prisma.question.findMany({
+      where: {
+        userId,
+        noteId,
+        deletedAt: null,
+      },
+      orderBy: {
+        createdAt: 'asc',
+      },
+    });
+    this.logger.debug(`Found ${questions.length} questions on note ${noteId}`);
+    return questions.map((question) => plainToInstance(QuestionEntity, question));
+  }
+
   async create(
     userId: string,
     noteId: string,

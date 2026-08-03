@@ -17,6 +17,11 @@ export const fetchQuestions = async (includeAnswered = false): Promise<Question[
   return response.data;
 };
 
+export const fetchNoteQuestions = async (noteId: string): Promise<Question[]> => {
+  const response = await baseClient.get<Question[]>(`/notes/${noteId}/questions`);
+  return response.data;
+};
+
 export const createQuestion = async (noteId: string, data: CreateQuestionData): Promise<Question> => {
   const response = await baseClient.post<Question>(`/notes/${noteId}/questions`, {
     question: data.question

@@ -161,9 +161,11 @@ export function Editor({
 
   const handleUpdate = () => {
     if (rteRef.current?.editor) {
-      const html = rteRef.current.editor.getHTML();
+      // Serialize only when someone is listening. NoteView passes onUpdate and
+      // never onChange, so this used to run the full getHTML() on every
+      // keystroke and throw the result away.
       if (onChange) {
-        onChange(html);
+        onChange(rteRef.current.editor.getHTML());
       }
       if (onUpdate) {
         onUpdate({ editor: rteRef.current.editor });

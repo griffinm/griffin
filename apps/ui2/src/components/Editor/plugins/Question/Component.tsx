@@ -2,28 +2,44 @@ import { NodeViewWrapper } from "@tiptap/react";
 import { IconHelp, IconSquare, IconSquareCheck } from '@tabler/icons-react';
 import { useEffect, useState, useRef } from "react";
 import { Button, TextInput } from "@mantine/core";
-import { useCreateQuestion, useUpdateQuestion } from '@/hooks/useQuestions';
+import { useCreateQuestion, useNoteQuestions, useUpdateQuestion } from '@/hooks/useQuestions';
 import { useParams } from 'react-router-dom';
 import type { NodeViewProps } from '@tiptap/react';
+import type { UpdateQuestionData } from '@/api/questionsApi';
 
 export function Component(props: NodeViewProps) {
   const { noteId } = useParams<{ noteId: string }>();
   const { node, updateAttributes } = props;
-  const initialEditing = node.attrs.questionContent === ''
-  const [editing, setEditing] = useState(initialEditing)
+
+  // Attributes are strings by contract, but a document parsed before the
+  // extension declared `parseHTML` can still be holding a coerced Number or
+  // boolean. Normalise once so the PATCH body below is always a string.
+  const questionId = String(node.attrs.questionId ?? '');
+  const questionContent = String(node.attrs.questionContent ?? '');
+  const questionAnswer = String(node.attrs.questionAnswer ?? '');
+
+  const [editing, setEditing] = useState(questionContent === '')
   const loadingRef = useRef(false)
-  const isAnswered = node.attrs.questionAnswer !== ''
+  const isAnswered = questionAnswer !== ''
   const createQuestionMutation = useCreateQuestion();
   const updateQuestionMutation = useUpdateQuestion();
 
+  // The row is the source of truth: the dashboard and the questions view write
+  // answers straight to it and never touch note HTML.
+  const { data: noteQuestions } = useNoteQuestions(noteId);
+  const row = questionId
+    ? noteQuestions?.find((question) => question.id === questionId)
+    : undefined;
+  const hydratedRef = useRef(false)
+
   useEffect(() => {
-    if (!node.attrs.questionId && noteId && !loadingRef.current) {
+    if (!questionId && noteId && !loadingRef.current) {
       loadingRef.current = true
       createQuestionMutation.mutate(
         {
           noteId,
           data: {
-            question: node.attrs.questionContent,
+            question: questionContent,
             noteId,
           }
         },
@@ -39,29 +55,62 @@ export function Component(props: NodeViewProps) {
         }
       )
     }
-  }, [node.attrs.questionId, node.attrs.questionContent, noteId, createQuestionMutation, updateAttributes])
+  }, [questionId, questionContent, noteId, createQuestionMutation, updateAttributes])
+
+  // U-2: nothing ever read the row back, so an answer written from the dashboard
+  // left this node showing an empty box — and the next Save wrote that empty
+  // string over the stored answer. Copy the row in and let it win, except while
+  // the user is typing here or a save of our own is still in flight.
+  useEffect(() => {
+    if (!row || editing || updateQuestionMutation.isPending) {
+      return;
+    }
+    hydratedRef.current = true
+    const next: Record<string, string> = {};
+    if ((row.question ?? '') !== questionContent) {
+      next.questionContent = row.question ?? '';
+    }
+    if ((row.answer ?? '') !== questionAnswer) {
+      next.questionAnswer = row.answer ?? '';
+    }
+    if (Object.keys(next).length === 0) {
+      return;
+    }
+    // Deferred out of the commit phase on purpose: updateAttributes dispatches a
+    // ProseMirror transaction and @tiptap/react re-renders the node view with
+    // flushSync, which React refuses to do while it is already rendering.
+    const timer = setTimeout(() => updateAttributes(next), 0);
+    return () => clearTimeout(timer);
+  }, [row, editing, updateQuestionMutation.isPending, questionContent, questionAnswer, updateAttributes])
 
   const handleSave = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setEditing(false)
-    if (noteId && !loadingRef.current) {
-      loadingRef.current = true
-      updateQuestionMutation.mutate(
-        {
-          noteId,
-          questionId: node.attrs.questionId,
-          data: {
-            question: node.attrs.questionContent,
-            answer: node.attrs.questionAnswer,
-          }
-        },
-        {
-          onSettled: () => {
-            loadingRef.current = false
-          }
-        }
-      )
+    if (!noteId || !questionId || loadingRef.current) {
+      return
     }
+
+    const data: UpdateQuestionData = { question: questionContent };
+    // Only blank the stored answer if we read it back first. An empty attribute
+    // on a node that never hydrated means "we don't know what the answer is",
+    // not "the user cleared it" — sending it is how U-2 destroyed 20 answers.
+    if (questionAnswer !== '' || hydratedRef.current) {
+      data.answer = questionAnswer;
+    }
+
+    loadingRef.current = true
+    updateQuestionMutation.mutate(
+      {
+        noteId,
+        questionId,
+        data,
+      },
+      {
+        onSettled: () => {
+          loadingRef.current = false
+        }
+      }
+    )
   }
 
   const renderShow = () => {
@@ -71,11 +120,11 @@ export function Component(props: NodeViewProps) {
         className="transition-colors hover:bg-[var(--mantine-color-default-hover)] cursor-pointer flex-1 px-2 py-1 rounded"
       >
         <p className="text-sm">
-          {node.attrs.questionContent}
+          {questionContent}
         </p>
-        {node.attrs.questionAnswer && (
+        {questionAnswer && (
           <p className="text-sm font-semibold mt-1">
-            {node.attrs.questionAnswer}
+            {questionAnswer}
           </p>
         )}
       </div>
@@ -93,7 +142,7 @@ export function Component(props: NodeViewProps) {
             placeholder="Question"
             size="sm"
             autoFocus
-            value={node.attrs.questionContent}
+            value={questionContent}
             onChange={(e) => {
               updateAttributes({
                 questionContent: e.target.value
@@ -107,7 +156,7 @@ export function Component(props: NodeViewProps) {
             placeholder="Answer"
             size="sm"
             className="flex-1"
-            value={node.attrs.questionAnswer}
+            value={questionAnswer}
             onChange={(e) => {
               updateAttributes({
                 questionAnswer: e.target.value
@@ -127,6 +176,7 @@ export function Component(props: NodeViewProps) {
           <Button
             type="submit"
             size="xs"
+            loading={updateQuestionMutation.isPending}
           >
             Save
           </Button>
@@ -151,4 +201,3 @@ export function Component(props: NodeViewProps) {
     </NodeViewWrapper>
   )
 }
-

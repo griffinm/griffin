@@ -21,6 +21,14 @@ export class QuestionsController {
     return this.questionsService.getMany(request.user.id, includeAnswered);
   }
 
+  @Get('notes/:noteId/questions')
+  async getForNote(
+    @Req() request: RequestWithUser,
+    @Param('noteId') noteId: string,
+  ): Promise<QuestionEntity[]> {
+    return this.questionsService.getManyForNote(request.user.id, noteId);
+  }
+
   @Post('notes/:noteId/questions')
   async create(
     @Req() request: RequestWithUser,

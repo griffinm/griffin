@@ -26,16 +26,26 @@ export const QuestionExtension = Node.create({
     ]
   },
 
+  // Every attribute declares its own parseHTML. Without one, TipTap runs the
+  // stored string through `fromString`, which turns "42" into a Number and
+  // "true"/"false" into booleans — the node view would then PATCH a non-string
+  // `answer`, which QuestionEntity's @IsString() rejects.
+  //
+  // Declaration order is load-bearing: it fixes the rendered attribute order,
+  // and associateQuestions matches /<question\squestionid="…"/ with no fallback.
   addAttributes() {
     return {
       questionId: {
         default: "",
+        parseHTML: (element: HTMLElement) => element.getAttribute('questionid') ?? '',
       },
       questionContent: {
         default: "",
+        parseHTML: (element: HTMLElement) => element.getAttribute('questioncontent') ?? '',
       },
       questionAnswer: {
         default: "",
+        parseHTML: (element: HTMLElement) => element.getAttribute('questionanswer') ?? '',
       }
     }
   },
