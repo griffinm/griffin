@@ -6,17 +6,16 @@ _Generated 2026-07-31 from a 15-agent audit: 5 parallel code/data readers, 4 com
 
 ## 0. Status
 
-**Now:** nothing in flight. `T1-2` landed, and its data half has already been run against **both**
-the local DB and **production** — but production's search index is still the old one and must be
-rebuilt via `/api/search/rebuild` once that release deploys (see the Log and docs/deployment.md).
+**Now:** nothing in flight. `U-2` is closed and `T1-6`'s one-liner is done. `T1-2`'s data half has
+already been run against **both** the local DB and **production** — but production's search index is
+still the old one and must be rebuilt via `/api/search/rebuild` once that release deploys (see the
+Log and docs/deployment.md).
 
-**Agreed next, in this order:**
+**Agreed next:** **`T1-3`** — stylesheet commit A (`disableDefaultStyles` + faithful port). The real
+next project, and the thing `T1-5`'s typography work builds on.
 
-1. **`U-2` component fix** (§2.5) — hydrate on mount, guard `handleSave`, add `parseHTML`. Small.
-   Until it lands, the repair script has to be re-run before every change that re-saves notes.
-2. **`T1-6` first half** (§2.2) — move the `getHTML()` call inside the `if (onChange)` branch.
-   Verified still present in `Editor.tsx`; one line. The dirty-ref rewrite is the other half and can wait.
-3. **`T1-3`** — stylesheet commit A. The real next project.
+`U-2` closing means the repair script is no longer a prerequisite for `T1-3`…`T1-7`. Keep
+`repair-question-answers` in `package.json` as an audit tool, but it should now always report 0.
 
 Legend: ✅ done · 🔨 in progress · ⬜ not started · ❌ cut
 
@@ -35,7 +34,7 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 | **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ⬜ | — |
 | **T1-4** | Placeholder + autofocus + delete-empty-on-unmount | §4 T1 ② | ⬜ | — |
 | **T1-5** | Stylesheet commit B — rhythm, measure, typography, dark mode | §4 T1 ③ | ⬜ | — |
-| **T1-6** | `getHTML()` one-liner, then the dirty-ref rewrite | §2.2 | ⬜ | — |
+| **T1-6** | `getHTML()` one-liner, then the dirty-ref rewrite | §2.2 | 🔨 one-liner done; **dirty-ref rewrite still open** | `3908e10` 2026-08-03 |
 | **T1-7** | Save path: flush, maxWait, partials, status, shadow buffer **+ AI-chat reconcile** | §2.7, §2.8, §2.16, §4 T1 ⑥ | ⬜ | — |
 | **T1-8** | `note_versions` | §4 T1 ⑦ | ⬜ | — |
 | **T1-9** | Collapse restore + the two guards | §2.4 | ⬜ | — |
@@ -61,7 +60,7 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 | ID | Bug | Ref | Status | Landed |
 |---|---|---|---|---|
 | **U-1** | Two live ProseMirror editors per mount; `MenuButtonAddImage` inserts nothing | §2.1 | ✅ via T2-4 | `0760172` 2026-07-31 |
-| **U-2** | Question nodes never read their row back | §2.5 | 🔨 data repaired (local + prod); **component fix still open** | `8afe93f` 2026-07-31 |
+| **U-2** | Question nodes never read their row back | §2.5 | ✅ data repaired `8afe93f`; component fixed `3908e10` | `3908e10` 2026-08-03 |
 | **U-3** | The `qq` input rule eats two characters, repeatedly | §2.6 | ⬜ | — |
 | **U-4** | Copying a DataTable/Dropdown shares one backing row — **blocks templates, duplicate-note, and daily notes (T2-6)** | §2.12 | ⬜ | — |
 | **U-5** | Editor-created tasks never linked to their note; all 1,013 due dates fabricated | §2.13 | ⬜ partly via T3-3 | — |
@@ -71,6 +70,35 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 ### Log
 
 _Newest first._
+
+- **2026-08-03** — `U-2` **component fix** + `T1-6` **first half** (`3908e10`). The question node
+  view now reads its row back through a new `GET /notes/:noteId/questions` (scoped by `userId` as
+  well as `noteId`), hydrated through a `['questions', 'note', id]` React Query key so a note with
+  twenty question nodes still makes one request and the existing
+  `invalidateQueries(['questions'])` calls still reach it. Three things the fix turned on:
+  **① The guard is "did we read the row", not "is the answer empty".** An empty answer attribute on
+  a node that never hydrated means *we don't know*, so `answer` is omitted from the PATCH entirely
+  and Prisma leaves the column alone. Once hydration has happened the node is authoritative, so
+  clearing an answer on purpose still works — a blanket "never send empty" would have broken that.
+  **② `parseHTML` was doing more than the doc predicted.** Confirmed against `@tiptap/core@2.5.7`
+  (`injectExtensionAttributesToParseRule`, dist/index.js:407): `fromString` runs only when the
+  attribute declares no `parseHTML`. Measured on a seeded note carrying `questionanswer="42"` —
+  before the fix the node PATCHed `answer: 42` as a **Number** and the API answered **400**; after,
+  a string and 200. `useUpdateQuestion` had no `onError`, so that 400 was silent; both mutations now
+  raise a notification.
+  **③ Hydration had to be deferred out of React's commit phase.** Calling `updateAttributes` straight
+  from the effect produced `Warning: flushSync was called from inside a lifecycle method` — TipTap
+  re-renders the node view with `flushSync`, which React refuses while it is already rendering. It
+  now goes through a `setTimeout(…, 0)` with a `clearTimeout` cleanup.
+  Verified in a headless browser against the real stack, 22 checks, and — the part worth keeping —
+  the same suite was run against the **unfixed** component as a control: 10/22, with
+  `stored answer survives a Save from an un-hydrated node` returning `""`. That is U-2 reproducing
+  live, not a theory. Local corpus after: **0** divergent question/answer pairs, 814 notes,
+  66 live questions, all throwaway users removed.
+  ⚠️ One apparent divergence in the corpus is a false positive and must stay that way: question
+  `04813b51` holds a raw `&` in the row and `&amp;` in the HTML. SQL cannot decode entities, but the
+  DOM does, so hydration compares them equal and writes nothing. Covered by a test seeded with that
+  exact shape, asserting **zero** note PATCHes — otherwise every open of that note would rewrite it.
 
 - **2026-07-31** — `T1-2` **search extraction + filters + previews + the `U-2` repair**
   (`8afe93f`). One `extractNoteText` helper (`apps/api/src/notes/`) replaced three
