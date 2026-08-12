@@ -355,7 +355,38 @@ export function Editor({
               noteId={noteId}
               onEditorReady={onEditorReady}
             />
-            <BubbleToolbar editor={editor} />
+            {/*
+              This wrapper is load-bearing, not layout. BubbleToolbar renders a
+              <div> that tippy then physically relocates to `#root` (see the
+              `appendTo` note there), so the node no longer sits under the parent
+              React recorded for it.
+
+              React only calls removeChild on the *top-level* host nodes of a
+              deleted subtree — anything nested under one of those is dropped
+              implicitly. Rendered bare, the bubble's div is exactly such a
+              top-level node (a sibling of the field, not a child of it), so
+              unmounting just the editor made React call
+              `removeChild(fieldParent, bubbleDiv)` against a node tippy had
+              already moved: "The node to be removed is not a child of this
+              node", which React Router surfaces as a full-page error.
+
+              Wrapping demotes the relocated div to a descendant. React removes
+              this <div> instead — still exactly where React put it — and tippy's
+              own destroy (via the plugin cleanup) disposes the popper it parked
+              under `#root`, so nothing leaks.
+
+              Only a *partial* unmount can trip this, which is why it stayed
+              hidden so long: unmounting a whole page or modal removes some
+              ancestor instead, and the relocated div rides along untouched. The
+              case that surfaced it — the task modal tearing the editor down
+              mid-close — is fixed at its source in TaskModal, so this wrapper is
+              the standing guarantee rather than the cure: any host that renders
+              <Editor> as a direct child of a DOM element and later swaps it out
+              would hit the same crash, and this editor now has three hosts.
+            */}
+            <div>
+              <BubbleToolbar editor={editor} />
+            </div>
             <LinkBubbleMenu />
             <TableBubbleMenu />
           </>

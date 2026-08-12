@@ -69,10 +69,36 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 | **U-6** | Deleting a note prunes nothing — 6 orphan questions haunt the dashboard | §2.14 | ⬜ partly via T3-4 | — |
 | **U-7** | "Duplicate note" menu item has no `onClick` | §2.15 | ⬜ | — |
 | **U-8** | Every question inserted into any note was created then immediately soft-deleted — `mutate`'s per-call callbacks are dropped by StrictMode's double-mount, so `questionId` never reached the node and `associateQuestions` pruned the new row | Log 2026-08-03 | ✅ | this release |
+| **U-9** | Creating a task threw `removeChild` and blanked the app; the description typed in the last 500 ms before closing was dropped. `TaskModal` cleared `createdTaskId` on `!open`, tearing the editor down while the modal was still fading | Log 2026-08-12 | ✅ | this release |
 
 ### Log
 
 _Newest first._
+
+- **2026-08-12** — **Creating a task crashed the app, and the description you typed before
+  closing was dropped.** Both came from one line: `TaskModal` cleared `createdTaskId` on
+  `!open`. Mantine keeps a modal's children mounted through the exit transition, so that
+  ran while `TaskForm` was still on screen and took `taskData` — and with it the
+  description's `noteId` — out from under it.
+  **①** The mounted `<Editor>` was swapped back to the "Save the task to start writing"
+  placeholder mid-fade. That is a *partial* unmount, and it is the only shape that trips
+  the next defect. **②** `useNoteAutosave`'s `flushOnUnmount` then ran with `noteId`
+  undefined: `save` early-returns, but `flush` has already cleared the debounce timer, so
+  a description typed within 500 ms of closing was silently discarded — no PATCH at all.
+  Exactly the loss `flushOnUnmount` was added to prevent. Reset moved to the modal's
+  `onExitTransitionEnd`, which runs after the children are gone and the flush has run.
+  Only the create path was affected; opening an existing task goes through `TaskCard`'s
+  own modal, which unmounts whole and never nulls its `task` prop.
+  The crash itself was `BubbleToolbar`: tippy physically relocates the `<div>` TipTap's
+  `BubbleMenu` renders to `#root`, so React's recorded parent for it is stale. React calls
+  `removeChild` only on the *top-level* host nodes of a deleted subtree, and rendered bare
+  that div is one of them (a sibling of the field) — hence
+  `NotFoundError: … not a child of this node`, which React Router turns into a full-page
+  "Unexpected Application Error!". Whole-tree unmounts remove an ancestor instead and never
+  noticed. Wrapping it in a plain `<div>` demotes it to a descendant, so React removes the
+  wrapper and tippy's own destroy disposes the popper. Kept as a standing guarantee now
+  that this editor has three hosts: any host rendering `<Editor>` as a direct child of a
+  DOM element and later swapping it out would hit the same crash.
 
 - **2026-08-03** — **Task descriptions are first-class notes.** `Task.description` (a plain column
   edited by an `<Editor>` mounted with **no `noteId`**, so images, DataTables, Dropdowns and

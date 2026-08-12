@@ -48,10 +48,24 @@ export function TaskModal({
     }
   }, [open, task?.id, queryClient]);
 
-  // Forget the task created last time, so reopening for "New task" is blank.
-  useEffect(() => {
-    if (!open) setCreatedTaskId(null);
-  }, [open]);
+  /**
+   * Forget the task created last time, so reopening for "New task" is blank.
+   *
+   * This hangs off the exit transition rather than firing on `!open`: the modal
+   * keeps its children mounted while it fades, so clearing on close pulled
+   * `taskData` — and with it the description's noteId — out from under a
+   * TaskForm that was still on screen. Two things broke. The mounted <Editor>
+   * was swapped back to the placeholder mid-fade, a *partial* unmount, which is
+   * the only shape that trips the relocated-bubble crash documented in
+   * Editor.tsx. And `useNoteAutosave`'s `flushOnUnmount` then ran with no
+   * noteId: `save` early-returns while `flush` has already cleared the debounce
+   * timer, so a description typed within 500ms of closing was dropped with no
+   * PATCH at all — the exact loss `flushOnUnmount` exists to prevent.
+   *
+   * By the time this fires the children are gone and the flush has already run
+   * against a live noteId.
+   */
+  const handleExited = () => setCreatedTaskId(null);
 
   const handleSubmit = async (formData: TaskFormData) => {
     try {
@@ -151,6 +165,7 @@ export function TaskModal({
     <Modal
       opened={open}
       onClose={onClose}
+      onExitTransitionEnd={handleExited}
       padding={0}
       withCloseButton={false}
       size={900}
