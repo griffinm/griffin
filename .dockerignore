@@ -20,4 +20,9 @@ __mocks__
 tsconfig.spec.json
 jest.config*
 .cursor
+# Claude Code worktrees are full checkouts of this repo. `COPY . .` would pull
+# them (and their nested node_modules, which the root `node_modules` pattern
+# above does not match) into the build context, and `nx run api:build:production`
+# would then fail on duplicate api/ui2/types/open-ai projects.
+.claude
 
