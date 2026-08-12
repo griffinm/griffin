@@ -85,16 +85,35 @@ export function TaskForm({
               }}
             />
             <div className="w-full min-w-0">
-              {descriptionNoteId ? (
+              {!descriptionNoteId ? (
+                <div className="rounded border border-dashed border-[var(--at-line)] px-3 py-6 text-sm text-[var(--mantine-color-dimmed)]">
+                  Save the task to start writing its description.
+                </div>
+              ) : !descriptionNote ? (
+                // The editor must not mount before the body arrives — see the
+                // comment on <Editor> below.
+                <div
+                  className="rounded border border-[var(--at-line)] px-3 py-6 text-sm text-[var(--mantine-color-dimmed)]"
+                  style={{ minHeight: '180px' }}
+                >
+                  Loading description…
+                </div>
+              ) : (
                 <>
                   <div className="mb-1 flex justify-end">
                     <InsertMenu editor={editor} noteId={descriptionNoteId} />
                   </div>
                   <Editor
                     // Content is initial-only in mui-tiptap, so the note id keys
-                    // the mount the same way NoteView does.
+                    // the mount the same way NoteView does. That only holds
+                    // because the branch above waits for `descriptionNote`:
+                    // the id rides along on the task and is therefore known a
+                    // fetch earlier than the body, so keying on it alone mounted
+                    // the editor with `''` and never re-read `value` when the
+                    // content landed. The description rendered blank, and the
+                    // first keystroke autosaved that blank over the real note.
                     key={descriptionNoteId}
-                    value={descriptionNote?.content ?? ''}
+                    value={descriptionNote.content ?? ''}
                     onUpdate={onUpdate}
                     onEditorReady={setEditor}
                     noteId={descriptionNoteId}
@@ -102,10 +121,6 @@ export function TaskForm({
                     maxHeight="340px"
                   />
                 </>
-              ) : (
-                <div className="rounded border border-dashed border-[var(--at-line)] px-3 py-6 text-sm text-[var(--mantine-color-dimmed)]">
-                  Save the task to start writing its description.
-                </div>
               )}
             </div>
           </div>
