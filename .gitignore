@@ -45,3 +45,7 @@ Thumbs.db
 
 .nx/cache
 .nx/workspace-data
+
+# Claude Code git worktrees — full checkouts of this repo, so Nx would
+# otherwise see duplicate api/ui2/types/open-ai projects and fail its graph.
+.claude/worktrees/
