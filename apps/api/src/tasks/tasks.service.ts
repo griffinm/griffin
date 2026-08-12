@@ -297,10 +297,27 @@ export class TasksService {
     return this.withDescription(updatedTask) as unknown as Task;
   }
 
+  /**
+   * `descriptionHtml` arrives two ways: as the third argument (the AI chat's
+   * `create_task` tool, which speaks plain text and wraps it) or on the DTO
+   * itself (the task modal, which posts what you typed before the task existed).
+   * The argument wins where both are present.
+   *
+   * Destructuring it off the DTO here rather than in the controller is the point:
+   * the body below spreads `task` straight into `prisma.task.create`, so leaving
+   * it on would hand Prisma an unknown column — and a field named `description`
+   * would have silently written the deprecated one. One place to get it right.
+   */
   async create(userId: string, task: NewTaskDto, descriptionHtml?: string): Promise<Task> {
     this.logger.debug("Adding new task")
+    const { descriptionHtml: bodyHtml, ...taskFields } = task;
+    // `||`, not `??`: an empty string leaves the note's content NULL, the way
+    // `plainTextToHtml` does, so a task saved with an untouched editor is
+    // indistinguishable from one whose description was never opened.
+    const initialHtml = (descriptionHtml ?? bodyHtml) || null;
+
     const createdTask = await this.prisma.task.create({
-      data: { ...task, userId },
+      data: { ...taskFields, userId },
     });
 
     // Create initial status history entry
@@ -316,7 +333,7 @@ export class TasksService {
     const descriptionNote = await createDescriptionNote(
       createdTask,
       this.prisma,
-      descriptionHtml ?? null,
+      initialHtml,
     );
 
     await this.indexTask(createdTask.id, userId);

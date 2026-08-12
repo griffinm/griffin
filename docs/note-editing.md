@@ -13,6 +13,9 @@ already been run against **both** the local DB and **production** — but produc
 still the old one and must be rebuilt via `/api/search/rebuild` once that release deploys (see the
 Log and docs/deployment.md).
 
+A description can now be written **before** the task is saved (Log 2026-08-12); the create-time
+editor buffers into form state and rides along on `POST /tasks`. No draft tasks were introduced.
+
 **Agreed next:** **`T1-3`** — stylesheet commit A (`disableDefaultStyles` + faithful port). The real
 next project, and the thing `T1-5`'s typography work builds on.
 
@@ -70,10 +73,33 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 | **U-7** | "Duplicate note" menu item has no `onClick` | §2.15 | ⬜ | — |
 | **U-8** | Every question inserted into any note was created then immediately soft-deleted — `mutate`'s per-call callbacks are dropped by StrictMode's double-mount, so `questionId` never reached the node and `associateQuestions` pruned the new row | Log 2026-08-03 | ✅ | this release |
 | **U-9** | Creating a task threw `removeChild` and blanked the app; the description typed in the last 500 ms before closing was dropped. `TaskModal` cleared `createdTaskId` on `!open`, tearing the editor down while the modal was still fading | Log 2026-08-12 | ✅ | this release |
+| **U-10** | Three controls were offered in the note-less description editor that cannot work without a note row: Insert ▸ **Question** and the **`qq`** input rule both inserted a node that renders, accepts typing and never persists (`Question/Component.tsx` guards on `noteId`), and **image paste/drop** was simply unregistered, so a dropped image did nothing at all. Data table and Dropdown were already gated | Log 2026-08-12 | ✅ | this release |
 
 ### Log
 
 _Newest first._
+
+- **2026-08-12** — **You can write a task's description before the task exists.** The modal used to
+  say *"Save the task to start writing its description"* — a side effect of the description becoming
+  a note, since `Note.taskId` means the note cannot exist until the task does.
+  Rather than create a draft task (which needs a lifecycle, a cleanup sweeper and a placeholder
+  title for a non-null `Task.title`), the create-time editor now writes to form state and the HTML
+  is posted **with** the task. Most of the path already existed: `TasksService.create` has taken a
+  third `descriptionHtml` argument since the note refactor, and the AI chat's `create_task` tool
+  already used it — this adds a second caller, a `descriptionHtml` field on `NewTaskDto`, and a
+  `CreateTaskData` type on the client. Deliberately **not** called `description`: `create` spreads
+  its DTO into `prisma.task.create`, so that name would have written the deprecated column; it is
+  destructured off before the spread. `''` collapses to `null`, so a task saved with an untouched
+  editor is indistinguishable from one whose description was never opened.
+  Closing with text that exists nowhere else now asks before discarding — routed through one
+  `requestClose` so the footer Cancel, the header ✕, Escape and an overlay click are all guarded,
+  and disarmed the moment the task is created. Saving remounts the editor bound to the new note, so
+  the caret is put back at the end.
+  Note that the draft→bound swap is a **partial unmount of an editor inside a live modal** — the
+  exact shape that caused the crash below. It is the first feature to depend on the `<div>` wrapper
+  around `BubbleToolbar`, which is why that wrapper stays.
+  `U-10` fell out of building it: three controls were on offer in the note-less editor that could
+  never work.
 
 - **2026-08-12** — **Creating a task crashed the app, and the description you typed before
   closing was dropped.** Both came from one line: `TaskModal` cleared `createdTaskId` on

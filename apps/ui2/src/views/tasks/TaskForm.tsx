@@ -1,6 +1,6 @@
 import { Task, TaskPriority, TaskStatus } from "@/types/task";
 import { Tag } from "@/types/tag";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Textarea } from "@mantine/core";
 import { DatePickerInput } from "@mantine/dates";
 import { PrioritySelect } from "./PrioritySelect";
@@ -21,16 +21,28 @@ export interface TaskFormData {
   priority: TaskPriority;
   status: TaskStatus;
   tags?: Tag[];
+  /**
+   * Only ever set while creating. An existing task's description is a note that
+   * autosaves itself, so it is never part of a submit.
+   */
+  descriptionHtml?: string;
 }
 
 export function TaskForm({
   task,
   onSubmit,
   onCancel,
+  onDirtyChange,
 }: {
   task?: Task,
   onSubmit?: (_data: TaskFormData) => void,
   onCancel?: () => void,
+  /**
+   * Reports whether there is description text that exists nowhere but this form.
+   * The host uses it to guard closing. Must be referentially stable, or the
+   * effect that reports it re-runs forever.
+   */
+  onDirtyChange?: (_dirty: boolean) => void,
 }) {
   const [title, setTitle] = useState(task?.title || '');
   const [dueDate, setDueDate] = useState(task?.dueDate ? new Date(task.dueDate) : new Date());
@@ -42,7 +54,8 @@ export function TaskForm({
 
   // The description is a real note: it loads and saves on its own, through the
   // same path any other note uses, and is not part of this form's submit. An
-  // unsaved new task has no note yet — the editor appears once it is created.
+  // unsaved new task has no note yet — until it does, the draft editor below
+  // holds the text instead.
   const descriptionNoteId = task?.descriptionNoteId ?? undefined;
   const { data: descriptionNote } = useNote(descriptionNoteId ?? '', {
     enabled: !!descriptionNoteId,
@@ -51,9 +64,50 @@ export function TaskForm({
   // rather than dropped.
   const { onUpdate } = useNoteAutosave(descriptionNoteId, { flushOnUnmount: true });
 
+  // Before the task exists there is no note to bind to, so what you type lives
+  // here and is posted with the task; the API writes it into the note it creates
+  // alongside. Null rather than '' means "nothing worth sending" — TipTap
+  // serialises an untouched document as `<p></p>`, and storing that would give a
+  // brand-new task a description that only looks empty.
+  const [draftHtml, setDraftHtml] = useState<string | null>(null);
+  const descriptionDirty = !descriptionNoteId && draftHtml !== null;
+
+  useEffect(() => {
+    onDirtyChange?.(descriptionDirty);
+    // Disarm on unmount, or a form that goes away while dirty leaves its host
+    // guarding a close against text that no longer exists.
+    return () => onDirtyChange?.(false);
+  }, [descriptionDirty, onDirtyChange]);
+
+  // Saving swaps the draft editor for one bound to the new note, and that
+  // remount drops the caret. Put it back, so writing carries on uninterrupted.
+  const restoreFocusRef = useRef(false);
+  const hadNoteRef = useRef(!!descriptionNoteId);
+  useEffect(() => {
+    if (descriptionNoteId && !hadNoteRef.current && draftHtml !== null) {
+      restoreFocusRef.current = true;
+    }
+    hadNoteRef.current = !!descriptionNoteId;
+  }, [descriptionNoteId, draftHtml]);
+
+  const handleBoundEditorReady = (instance: TiptapEditor | null) => {
+    setEditor(instance);
+    if (instance && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      instance.commands.focus('end');
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    onSubmit?.({ title, dueDate, priority, status, tags });
+    onSubmit?.({
+      title,
+      dueDate,
+      priority,
+      status,
+      tags,
+      descriptionHtml: draftHtml ?? undefined,
+    });
   };
 
   return (
@@ -86,9 +140,29 @@ export function TaskForm({
             />
             <div className="w-full min-w-0">
               {!descriptionNoteId ? (
-                <div className="rounded border border-dashed border-[var(--at-line)] px-3 py-6 text-sm text-[var(--mantine-color-dimmed)]">
-                  Save the task to start writing its description.
-                </div>
+                <>
+                  {/* No note to bind to yet, so this editor writes to state and
+                      rides along on the create. `noteId` is deliberately absent
+                      rather than empty: InsertMenu drops the entries whose nodes
+                      need a note row, and the Question input rule switches
+                      itself off, so nothing on offer here is inert. */}
+                  <div className="mb-1 flex justify-end">
+                    <InsertMenu editor={editor} />
+                  </div>
+                  <Editor
+                    // Keyed apart from the bound editor below so saving is a
+                    // clean remount, not React reconciling two TipTap instances
+                    // configured against different notes.
+                    key="draft"
+                    value=""
+                    onUpdate={({ editor: instance }) =>
+                      setDraftHtml(instance.isEmpty ? null : instance.getHTML())
+                    }
+                    onEditorReady={setEditor}
+                    minHeight="180px"
+                    maxHeight="340px"
+                  />
+                </>
               ) : !descriptionNote ? (
                 // The editor must not mount before the body arrives — see the
                 // comment on <Editor> below.
@@ -115,7 +189,7 @@ export function TaskForm({
                     key={descriptionNoteId}
                     value={descriptionNote.content ?? ''}
                     onUpdate={onUpdate}
-                    onEditorReady={setEditor}
+                    onEditorReady={handleBoundEditorReady}
                     noteId={descriptionNoteId}
                     minHeight="180px"
                     maxHeight="340px"

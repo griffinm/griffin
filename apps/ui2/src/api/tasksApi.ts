@@ -44,7 +44,20 @@ export interface CreateOrUpdateTaskData {
   status?: string;
 }
 
-export const createTask = async (task: CreateOrUpdateTaskData): Promise<Task> => {
+/**
+ * Create carries one field update cannot: the description's opening body.
+ *
+ * A new task has no note yet, so there is nothing to `PATCH /notes/:id` — the
+ * API writes this into the note it creates alongside the task. It stays off
+ * `CreateOrUpdateTaskData` on purpose: `updateTask` is called with a single
+ * changed field by the kanban, the rows and the detail view, and the moment a
+ * description could ride along on those, one of them could blank it.
+ */
+export interface CreateTaskData extends CreateOrUpdateTaskData {
+  descriptionHtml?: string;
+}
+
+export const createTask = async (task: CreateTaskData): Promise<Task> => {
   const response = await baseClient.post<Task>('/tasks', task);
   return response.data;
 };

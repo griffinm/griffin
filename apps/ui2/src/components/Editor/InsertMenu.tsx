@@ -125,12 +125,19 @@ export function InsertMenu({
           >
             Prompt
           </Menu.Item>
-          <Menu.Item
-            leftSection={<IconHelp size={16} />}
-            onClick={() => editor?.chain().focus().setQuestion().run()}
-          >
-            Question
-          </Menu.Item>
+          {/* A question node writes a row keyed to the note the moment it
+              mounts, so without a note it renders and then quietly fails to
+              save — offering it here is worse than not offering it. Kept in
+              place rather than moved into the group below so the menu keeps
+              its order everywhere a note does exist. */}
+          {noteId && (
+            <Menu.Item
+              leftSection={<IconHelp size={16} />}
+              onClick={() => editor?.chain().focus().setQuestion().run()}
+            >
+              Question
+            </Menu.Item>
+          )}
 
           {/* Both nodes create a backing row keyed to this note, so they can't be
               offered in the note-less task-description editor. Demoted to the

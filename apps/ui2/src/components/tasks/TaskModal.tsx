@@ -1,4 +1,4 @@
-import { Modal, Button, ActionIcon } from "@mantine/core";
+import { Modal, Button, ActionIcon, Group, Text } from "@mantine/core";
 import { Task } from "@/types/task";
 import { TaskForm, TaskFormData } from "@/views/tasks";
 import { useMediaQuery } from "@mantine/hooks";
@@ -6,7 +6,7 @@ import { createTask, updateTask, addTagToTask, removeTagFromTask } from "@/api/t
 import { notifications } from "@mantine/notifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTask } from "@/hooks/useTasks";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IconExternalLink, IconX } from "@tabler/icons-react";
 
@@ -33,6 +33,34 @@ export function TaskModal({
 
   // Use fullTask if available (editing), otherwise use the prop task (creating)
   const taskData = fullTask || task;
+
+  // A description typed before the task exists lives only in TaskForm's state,
+  // so closing would drop it. Everything else on this form is one field you can
+  // retype; a paragraph is not, which is why only this arms the guard.
+  const [descriptionDirty, setDescriptionDirty] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  // Stable: TaskForm reports through an effect keyed on this identity.
+  const handleDirtyChange = useCallback((dirty: boolean) => {
+    setDescriptionDirty(dirty);
+  }, []);
+
+  // Every way out of this modal — footer Cancel, the header ✕, Escape and a
+  // click on the overlay — funnels through here, so the guard cannot be walked
+  // around by leaving through a different door.
+  const requestClose = useCallback(() => {
+    if (descriptionDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }, [descriptionDirty, onClose]);
+
+  const discardAndClose = () => {
+    setConfirmDiscard(false);
+    setDescriptionDirty(false);
+    onClose();
+  };
 
   const handleOpenInPage = () => {
     if (taskData?.id) {
@@ -120,8 +148,15 @@ export function TaskModal({
           dueDate: formData.dueDate,
           priority: formData.priority,
           status: formData.status,
+          // Whatever was written before the task existed. The API puts it in the
+          // description note it creates alongside, so the editor that mounts a
+          // moment from now already has it.
+          descriptionHtml: formData.descriptionHtml,
         });
         taskId = newTask.id;
+
+        // The text has a home now; closing can no longer lose it.
+        setDescriptionDirty(false);
         
         // Add tags to new task
         if (formData.tags && formData.tags.length > 0) {
@@ -164,7 +199,7 @@ export function TaskModal({
   return (
     <Modal
       opened={open}
-      onClose={onClose}
+      onClose={requestClose}
       onExitTransitionEnd={handleExited}
       padding={0}
       withCloseButton={false}
@@ -197,7 +232,7 @@ export function TaskModal({
               Open in page
             </Button>
           )}
-          <ActionIcon variant="subtle" color="gray" onClick={onClose} aria-label="Close">
+          <ActionIcon variant="subtle" color="gray" onClick={requestClose} aria-label="Close">
             <IconX size={18} />
           </ActionIcon>
         </div>
@@ -205,8 +240,40 @@ export function TaskModal({
 
       {/* Form fills remaining height (its own scroll body + sticky footer) */}
       <div className="min-h-0 flex-1">
-        <TaskForm task={taskData} onSubmit={handleSubmit} onCancel={onClose} />
+        <TaskForm
+          task={taskData}
+          onSubmit={handleSubmit}
+          onCancel={requestClose}
+          onDirtyChange={handleDirtyChange}
+        />
       </div>
+
+      {/*
+        Nested inside the task modal rather than hoisted: it belongs to this
+        modal's lifetime, and Mantine stacks the two correctly. `@mantine/modals`
+        is not a dependency, so there is no openConfirmModal to reach for.
+      */}
+      <Modal
+        opened={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        title="Discard this description?"
+        size="sm"
+        centered
+        zIndex={400}
+      >
+        <Text size="sm" c="dimmed">
+          You&rsquo;ve written a description that hasn&rsquo;t been saved yet.
+          Closing now discards it.
+        </Text>
+        <Group justify="flex-end" gap="sm" mt="lg">
+          <Button variant="default" size="sm" onClick={() => setConfirmDiscard(false)}>
+            Keep writing
+          </Button>
+          <Button color="red" size="sm" onClick={discardAndClose}>
+            Discard
+          </Button>
+        </Group>
+      </Modal>
     </Modal>
   );
 }

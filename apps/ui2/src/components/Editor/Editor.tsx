@@ -23,6 +23,7 @@ import { Editor as TiptapEditor, type EditorOptions } from "@tiptap/core";
 import { ThemeProvider, createTheme } from "@mui/material/styles";
 import { useComputedColorScheme } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
+import { notifications } from "@mantine/notifications";
 import { TaskExtension } from './plugins/Task/Extension';
 import { QuestionExtension } from './plugins/Question/Extension';
 import { PromptExtension } from './plugins/Prompt/Extension';
@@ -211,10 +212,24 @@ export function Editor({
     [noteId],
   );
 
+  /**
+   * An image is stored against a note, so there is nowhere to put one until the
+   * note exists. Say so instead of swallowing the paste: this editor mounts
+   * note-less exactly once — in the task modal, before the task is saved — and a
+   * dropped image that produces no image and no message reads as a broken app.
+   */
+  const warnImageNeedsNote = useCallback(() => {
+    notifications.show({
+      title: 'Save the task first',
+      message: 'Images are stored with the description, which exists once the task is saved.',
+      color: 'yellow',
+    });
+  }, []);
+
   const handlePaste: NonNullable<EditorOptions["editorProps"]["handlePaste"]> =
     useCallback(
       (_view, event, _slice) => {
-        if (!event.clipboardData || !noteId) {
+        if (!event.clipboardData) {
           return false;
         }
 
@@ -222,13 +237,17 @@ export function Editor({
           event.clipboardData.files,
         );
         if (pastedImageFiles.length > 0) {
+          if (!noteId) {
+            warnImageNeedsNote();
+            return true;
+          }
           handleNewImageFiles(pastedImageFiles);
           return true;
         }
 
         return false;
       },
-      [handleNewImageFiles, noteId],
+      [handleNewImageFiles, noteId, warnImageNeedsNote],
     );
 
   const handleClick: NonNullable<EditorOptions["editorProps"]["handleClick"]> =
@@ -277,12 +296,18 @@ export function Editor({
   const handleDrop: NonNullable<EditorOptions["editorProps"]["handleDrop"]> =
     useCallback(
       (view, event, _slice, _moved) => {
-        if (!(event instanceof DragEvent) || !event.dataTransfer || !noteId) {
+        if (!(event instanceof DragEvent) || !event.dataTransfer) {
           return false;
         }
 
         const imageFiles = fileListToImageFiles(event.dataTransfer.files);
         if (imageFiles.length > 0) {
+          if (!noteId) {
+            event.preventDefault();
+            warnImageNeedsNote();
+            return true;
+          }
+
           const insertPosition = view.posAtCoords({
             left: event.clientX,
             top: event.clientY,
@@ -296,7 +321,7 @@ export function Editor({
 
         return false;
       },
-      [handleNewImageFiles, noteId],
+      [handleNewImageFiles, noteId, warnImageNeedsNote],
     );
 
   return (
@@ -316,7 +341,11 @@ export function Editor({
         onUpdate={handleUpdate}
         editorProps={{
           handleClick,
-          ...(noteId ? { handlePaste, handleDrop } : {}),
+          // Registered whether or not there is a note: both handlers now explain
+          // themselves when an image arrives with nowhere to go, rather than
+          // being absent and letting the drop land as nothing.
+          handlePaste,
+          handleDrop,
         }}
         extensions={extensions}
         content={value}

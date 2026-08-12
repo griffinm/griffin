@@ -33,7 +33,13 @@ export const QuestionExtension = Node.create({
     }
   },
 
+  // The menu hides Question without a note id; this closes the other door.
+  // `qq` anywhere in the task-description draft would otherwise insert a node
+  // that renders, takes what you type, and never persists it — the node view
+  // needs a note to create its row against (Component.tsx guards on `noteId`).
   addInputRules() {
+    if (!this.options.noteId) return []
+
     return [
       nodeInputRule({
         find: /qq/,
