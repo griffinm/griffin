@@ -49,10 +49,23 @@ COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
 # Expose the port your app runs on
 EXPOSE 3000
 
-# Create entrypoint script to generate Prisma client at runtime
-RUN echo '#!/bin/sh\n\
-cd apps/api && npx prisma generate && npx prisma db push && cd ../..\n\
-exec node dist/apps/api/main.js\n\
-' > /app/entrypoint.sh && chmod +x /app/entrypoint.sh
+# Create entrypoint script to generate Prisma client at runtime.
+#
+# `set -e` and the absolute `cd`s are load-bearing. The previous form was
+#   cd apps/api && npx prisma generate && npx prisma db push && cd ../..
+#   exec node dist/apps/api/main.js
+# so a failing `db push` skipped the `cd ../..` but NOT the `exec`, starting the
+# app from /app/apps/api. The container then died on
+# `Cannot find module /app/apps/api/dist/apps/api/main.js`, burying the real
+# Prisma error under a bogus MODULE_NOT_FOUND.
+RUN printf '%s\n' \
+  '#!/bin/sh' \
+  'set -e' \
+  'cd /app/apps/api' \
+  'npx prisma generate' \
+  'npx prisma db push' \
+  'cd /app' \
+  'exec node dist/apps/api/main.js' \
+  > /app/entrypoint.sh && chmod +x /app/entrypoint.sh
 
 CMD ["/app/entrypoint.sh"]
