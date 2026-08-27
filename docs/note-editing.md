@@ -79,6 +79,19 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 _Newest first._
 
+- **2026-08-13** — **Creating a task takes one Save again.** Staying open after create was
+  deliberate while the description note could only exist once the task did — that first Save was
+  what conjured the editor. The draft editor (below) removed the reason but not the behaviour, so
+  every new task still cost two Saves and a notification that read *"You can write its description
+  now"* over an editor you had just written in. `handleSubmit` now closes on both paths, which
+  retires `createdTaskId` and with it `onExitTransitionEnd` — the modal no longer outlives the task
+  it was bound to, so there is nothing left to clear. The `<div>` wrapper around `BubbleToolbar`
+  stays: it is the standing guard for `U-9`, not a prop for this flow.
+  Fallout worth knowing: the draft→bound editor swap can no longer happen (creating closes; the
+  task page only ever edits an existing task), so `TaskForm`'s `restoreFocusRef` /
+  `handleBoundEditorReady` caret restore is now unreachable. Left in place rather than ripped out,
+  but it is dead.
+
 - **2026-08-12** — **You can write a task's description before the task exists.** The modal used to
   say *"Save the task to start writing its description"* — a side effect of the description becoming
   a note, since `Note.taskId` means the note cannot exist until the task does.

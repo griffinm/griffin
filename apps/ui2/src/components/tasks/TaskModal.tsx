@@ -23,13 +23,8 @@ export function TaskModal({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   
-  // A task created in this modal stays open, now as an edit. The description is
-  // a note that only exists once the task does, so closing on create would mean
-  // you could never write one in the same pass.
-  const [createdTaskId, setCreatedTaskId] = useState<string | null>(null);
-
   // Fetch full task data including statusHistory when editing an existing task
-  const { data: fullTask } = useTask(task?.id || createdTaskId || '');
+  const { data: fullTask } = useTask(task?.id || '');
 
   // Use fullTask if available (editing), otherwise use the prop task (creating)
   const taskData = fullTask || task;
@@ -75,25 +70,6 @@ export function TaskModal({
       queryClient.invalidateQueries({ queryKey: ['task', task.id] });
     }
   }, [open, task?.id, queryClient]);
-
-  /**
-   * Forget the task created last time, so reopening for "New task" is blank.
-   *
-   * This hangs off the exit transition rather than firing on `!open`: the modal
-   * keeps its children mounted while it fades, so clearing on close pulled
-   * `taskData` — and with it the description's noteId — out from under a
-   * TaskForm that was still on screen. Two things broke. The mounted <Editor>
-   * was swapped back to the placeholder mid-fade, a *partial* unmount, which is
-   * the only shape that trips the relocated-bubble crash documented in
-   * Editor.tsx. And `useNoteAutosave`'s `flushOnUnmount` then ran with no
-   * noteId: `save` early-returns while `flush` has already cleared the debounce
-   * timer, so a description typed within 500ms of closing was dropped with no
-   * PATCH at all — the exact loss `flushOnUnmount` exists to prevent.
-   *
-   * By the time this fires the children are gone and the flush has already run
-   * against a live noteId.
-   */
-  const handleExited = () => setCreatedTaskId(null);
 
   const handleSubmit = async (formData: TaskFormData) => {
     try {
@@ -141,8 +117,6 @@ export function TaskModal({
         });
       } else {
         // Create new task
-        // The API creates the description note alongside the task, so the form
-        // can mount its editor as soon as this returns.
         const newTask = await createTask({
           title: formData.title,
           dueDate: formData.dueDate,
@@ -165,25 +139,23 @@ export function TaskModal({
           }
         }
         
-        // Stay open on the new task rather than closing: its description note
-        // only exists now, so this is the first moment the editor can be shown.
-        setCreatedTaskId(taskId);
-
         notifications.show({
-          title: 'Task created',
-          message: 'You can write its description now',
+          title: 'Success',
+          message: 'Task created successfully',
           color: 'green',
         });
       }
 
       // Invalidate all task queries to refetch data
       await queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      await queryClient.invalidateQueries({ queryKey: ['task', taskId] });
 
-      // If we're editing a task, invalidate its specific query
-      if (taskData?.id) {
-        await queryClient.invalidateQueries({ queryKey: ['task', taskData.id] });
-        onClose();
-      }
+      // Both paths close. Creating used to stay open, because the description
+      // note only existed once the task did and this was the first moment its
+      // editor could be shown — so every new task cost two Saves. The draft
+      // editor removed that reason: the description is written before the task
+      // exists and posted with it, so one Save is the whole job.
+      onClose();
     } catch (error) {
       console.error('Error saving task:', error);
       notifications.show({
@@ -200,7 +172,6 @@ export function TaskModal({
     <Modal
       opened={open}
       onClose={requestClose}
-      onExitTransitionEnd={handleExited}
       padding={0}
       withCloseButton={false}
       size={900}
