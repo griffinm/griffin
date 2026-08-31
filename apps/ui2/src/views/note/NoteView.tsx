@@ -25,7 +25,7 @@ export function NoteView() {
   const { noteId } = useParams<{ noteId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { updateTabTitle, closeTab } = useTabsContext();
+  const { updateTabTitle, updateTabNotebook, closeTab } = useTabsContext();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const { data: note, isLoading, error } = useNote(noteId || '');
   const { data: notebooks } = useNotebooks();
@@ -76,6 +76,14 @@ export function NoteView() {
       updateTabTitle(noteId, note.title);
     }
   }, [noteId, note?.title, updateTabTitle]);
+
+  // Keep the tab's notebook current — it feeds the ancestry line on the tab, and
+  // moving the note to another notebook has to move its tab with it.
+  useEffect(() => {
+    if (noteId && note?.notebookId) {
+      updateTabNotebook(noteId, note.notebookId);
+    }
+  }, [noteId, note?.notebookId, updateTabNotebook]);
 
   // Focus input when entering edit mode
   useEffect(() => {

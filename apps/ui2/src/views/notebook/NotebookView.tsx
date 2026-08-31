@@ -69,8 +69,8 @@ export function NotebookView() {
       .sort((a, b) => new Date(b.pinnedAt ?? 0).getTime() - new Date(a.pinnedAt ?? 0).getTime());
   }, [sortedNotes]);
 
-  const handleNoteClick = (noteId: string, title?: string) => {
-    openNote(noteId, title);
+  const handleNoteClick = (noteId: string, title?: string, notebookId?: string) => {
+    openNote(noteId, title, notebookId);
   };
 
   // Tags applied here become the notebook's default tags, seeded onto descendant notes.
@@ -114,7 +114,7 @@ export function NotebookView() {
       });
 
       // Open the new note in a tab
-      openNote(newNote.id, newNote.title);
+      openNote(newNote.id, newNote.title, newNote.notebookId);
     } catch (error) {
       console.error('Error creating note:', error);
       notifications.show({
@@ -251,7 +251,7 @@ export function NotebookView() {
                   key={result.id}
                   result={result}
                   notebookPath={getNotebookPath(result.notebookId)}
-                  onClick={() => handleNoteClick(result.id, result.title)}
+                  onClick={() => handleNoteClick(result.id, result.title, result.notebookId)}
                 />
               ))}
             </SimpleGrid>
@@ -320,7 +320,7 @@ export function NotebookView() {
                       <NoteCard
                         key={note.id}
                         note={note}
-                        onClick={() => handleNoteClick(note.id, note.title)}
+                        onClick={() => handleNoteClick(note.id, note.title, note.notebookId)}
                       />
                     ))}
                   </SimpleGrid>
@@ -333,7 +333,7 @@ export function NotebookView() {
                   <NoteCard
                     key={note.id}
                     note={note}
-                    onClick={() => handleNoteClick(note.id, note.title)}
+                    onClick={() => handleNoteClick(note.id, note.title, note.notebookId)}
                   />
                 ))}
               </SimpleGrid>

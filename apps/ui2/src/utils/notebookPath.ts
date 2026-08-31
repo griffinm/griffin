@@ -38,3 +38,11 @@ export function getNotebookPathString(
 ): string {
   return getNotebookPathSegments(notebookId, notebooks).join(' > ');
 }
+
+// Display form for a tight space (a tab, a menu row): keep the outermost and
+// innermost notebooks and elide everything between them, e.g.
+// "Dirt / … / Water/Sewer API". Two segments or fewer are returned unchanged.
+export function getShortNotebookPathString(segments: string[]): string {
+  if (segments.length <= 2) return segments.join(' / ');
+  return `${segments[0]} / … / ${segments[segments.length - 1]}`;
+}

@@ -55,7 +55,7 @@ export function CreateNotePage() {
         });
 
         // Open the new note in a tab and navigate (with replace to remove this loading page from history)
-        openTab(newNote.id, newNote.title);
+        openTab(newNote.id, newNote.title, newNote.notebookId);
         navigate(`/notes/${newNote.id}`, { replace: true });
       } catch (error) {
         console.error('Error creating note:', error);

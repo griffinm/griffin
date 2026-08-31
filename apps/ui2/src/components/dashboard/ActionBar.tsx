@@ -37,7 +37,7 @@ export function ActionBar({ onCreateTask }: ActionBarProps) {
       });
 
       // Open the new note in a tab
-      openNote(newNote.id, newNote.title);
+      openNote(newNote.id, newNote.title, newNote.notebookId);
     } catch (error) {
       console.error('Error creating note:', error);
       notifications.show({

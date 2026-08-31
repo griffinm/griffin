@@ -299,7 +299,7 @@ export const TranscriptionModal = ({ opened, onClose, onOpenChat }: Transcriptio
         color: 'green',
         icon: <IconCheck size={18} />,
       });
-      openNote(note.id, note.title);
+      openNote(note.id, note.title, note.notebookId);
       onClose();
     } catch (err) {
       console.error('Error saving transcript as note:', err);

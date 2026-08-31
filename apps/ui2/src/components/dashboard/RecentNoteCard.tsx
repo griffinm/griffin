@@ -43,7 +43,7 @@ export function RecentNoteCard({ note }: RecentNoteCardProps) {
     if ((e.target as HTMLElement).closest('[data-preview-icon]')) {
       return;
     }
-    openNote(note.id, note.title);
+    openNote(note.id, note.title, note.notebookId);
   };
 
   return (
