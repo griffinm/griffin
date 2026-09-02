@@ -3,6 +3,7 @@ import { getConversation, sendMessage, listConversations, deleteConversation, up
 import { AttachedNoteRef, ConversationItem, ConversationItemRole, ConversationWithItems } from '@/types/conversation';
 import { notifications } from '@mantine/notifications';
 import { useConversationPolling } from '@/hooks/useConversationPolling';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface UseChatOptions {
   conversationId: string | null;
@@ -11,6 +12,7 @@ interface UseChatOptions {
 }
 
 export const useChat = ({ conversationId, isActive, onConversationChange }: UseChatOptions) => {
+  const queryClient = useQueryClient();
   const [messages, setMessages] = useState<ConversationItem[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -48,6 +50,13 @@ export const useChat = ({ conversationId, isActive, onConversationChange }: UseC
     onComplete: () => {
       setIsWaitingForResponse(false);
       setIsSending(false);
+      // The assistant's tools write notes — `update_note` replaces content
+      // wholesale, and this drawer renders *beside* the open editor. Until this
+      // invalidation existed the editor never learned the row had changed, so
+      // the next keystroke wrote stale HTML straight over the assistant's edit
+      // (docs/note-editing.md §2.16). NoteView reconciles from here.
+      queryClient.invalidateQueries({ queryKey: ['note'] });
+      queryClient.invalidateQueries({ queryKey: ['notes'] });
     },
     onError: (errorMessage) => {
       setIsWaitingForResponse(false);

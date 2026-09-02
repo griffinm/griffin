@@ -199,7 +199,15 @@ export class NoteService {
     associateDropdownInstances(updatedNote, this.prisma, this.logger);
     associateDataTables(updatedNote, this.prisma, this.logger);
 
-    return updatedNote;
+    // Hydrated so PATCH and GET return the same entity. They did not: `findOne`
+    // ran its row through addTagsToNotes and this returned prisma's raw output,
+    // so a client writing the PATCH response into its note cache silently
+    // dropped `tags` — and with a 5-minute staleTime and `key={noteId}`
+    // preventing a remount, the tags stayed gone for the rest of the session.
+    // Fixing it here rather than merging on the client means there is one shape
+    // to reason about instead of two (docs/note-editing.md §2.8).
+    const [noteWithTags] = await this.addTagsToNotes([updatedNote]);
+    return noteWithTags;
   }
 
   /**

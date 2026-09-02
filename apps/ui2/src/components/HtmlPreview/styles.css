@@ -22,6 +22,18 @@
     }
   }
 
+  /*
+    2,532 empty paragraphs across 583 notes are margins the editor's CSS used to
+    delete, hand-restored one Enter at a time. Now that blocks carry real
+    margins those empties are pure double-spacing — so they collapse here, in
+    read-only rendering, where there is no caret for the rule to fight with.
+    In the editor it would apply to the paragraph you are typing in and shove
+    everything below it by a line on the first keystroke (§4 T1 ③).
+  */
+  p:empty {
+    display: none;
+  }
+
   pre {
     white-space: pre-wrap;
     word-wrap: break-word;

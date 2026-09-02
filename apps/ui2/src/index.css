@@ -36,6 +36,45 @@
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
+   Prose tokens — the note editor, note previews and the public share page.
+   These exist because the editor now owns its own stylesheet (mui-tiptap's
+   injected sheet is switched off via disableDefaultStyles), so every value it
+   used to inherit from the MUI theme has to be stated here and flip with the
+   color scheme.
+   ────────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Type. The measure is the one number that changes how a long note reads:
+     unbounded, a maximised window runs prose to 150+ characters a line. */
+  --prose-font: var(--font-sans);
+  --prose-size: 16px;
+  --prose-leading: 1.7;
+  --prose-measure: 68ch;
+
+  /* Rhythm. One gap between blocks, a bigger one before a section, and a small
+     one after a heading so it binds to the text it introduces. Paragraph
+     margins were zero for two years, which is why 583 notes contain hand-typed
+     empty paragraphs (docs/note-editing.md §1 ③). */
+  --prose-space-block: 0.7em;
+  --prose-space-section: 1.8em;
+  --prose-space-after-heading: 0.45em;
+
+  --prose-rule: var(--mantine-color-gray-3);
+  --prose-code-bg: var(--mantine-color-gray-0);
+  --prose-code-border: var(--mantine-color-gray-3);
+  --prose-code-ink: var(--mantine-color-teal-9);
+  /* Text of a ticked checklist item. Was a hard-coded oklch() grey that did not
+     flip with the color scheme — the same class of bug as the code background. */
+  --prose-ink-done: var(--mantine-color-gray-6);
+}
+[data-mantine-color-scheme='dark'] {
+  --prose-rule: var(--mantine-color-dark-4);
+  --prose-code-bg: var(--mantine-color-dark-8);
+  --prose-code-border: var(--mantine-color-dark-4);
+  --prose-code-ink: var(--mantine-color-teal-2);
+  --prose-ink-done: var(--mantine-color-dark-2);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
    Atelier — shared surface tokens (tasks + future surfaces)
    Generalized aliases so non-chat code doesn't reference "chat".
    ────────────────────────────────────────────────────────────────────────── */

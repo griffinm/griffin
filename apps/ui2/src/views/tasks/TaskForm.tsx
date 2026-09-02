@@ -69,8 +69,15 @@ export function TaskForm({
   // alongside. Null rather than '' means "nothing worth sending" — TipTap
   // serialises an untouched document as `<p></p>`, and storing that would give a
   // brand-new task a description that only looks empty.
-  const [draftHtml, setDraftHtml] = useState<string | null>(null);
-  const descriptionDirty = !descriptionNoteId && draftHtml !== null;
+  //
+  // Tracked as a flag rather than the HTML itself: this used to call
+  // `getHTML()` into React state on every keystroke, which serialized the whole
+  // document *and* re-rendered the modal, once per character. Nothing wanted
+  // the HTML until submit, so it is read from the editor at submit instead
+  // (§2.2 — the same defect the note body had).
+  const [draftDirty, setDraftDirty] = useState(false);
+  const draftEditorRef = useRef<TiptapEditor | null>(null);
+  const descriptionDirty = !descriptionNoteId && draftDirty;
 
   useEffect(() => {
     onDirtyChange?.(descriptionDirty);
@@ -84,11 +91,16 @@ export function TaskForm({
   const restoreFocusRef = useRef(false);
   const hadNoteRef = useRef(!!descriptionNoteId);
   useEffect(() => {
-    if (descriptionNoteId && !hadNoteRef.current && draftHtml !== null) {
+    if (descriptionNoteId && !hadNoteRef.current && draftDirty) {
       restoreFocusRef.current = true;
     }
     hadNoteRef.current = !!descriptionNoteId;
-  }, [descriptionNoteId, draftHtml]);
+  }, [descriptionNoteId, draftDirty]);
+
+  const handleDraftEditorReady = (instance: TiptapEditor | null) => {
+    draftEditorRef.current = instance;
+    setEditor(instance);
+  };
 
   const handleBoundEditorReady = (instance: TiptapEditor | null) => {
     setEditor(instance);
@@ -100,13 +112,22 @@ export function TaskForm({
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // Serialized once, here. `undefined` rather than the editor's `<p></p>` for
+    // an untouched document, or a brand-new task gets a description that only
+    // looks empty.
+    const draftEditor = draftEditorRef.current;
+    const descriptionHtml =
+      draftEditor && !draftEditor.isDestroyed && !draftEditor.isEmpty
+        ? draftEditor.getHTML()
+        : undefined;
+
     onSubmit?.({
       title,
       dueDate,
       priority,
       status,
       tags,
-      descriptionHtml: draftHtml ?? undefined,
+      descriptionHtml,
     });
   };
 
@@ -155,10 +176,11 @@ export function TaskForm({
                     // configured against different notes.
                     key="draft"
                     value=""
+                    placeholder="Describe this task…"
                     onUpdate={({ editor: instance }) =>
-                      setDraftHtml(instance.isEmpty ? null : instance.getHTML())
+                      setDraftDirty(!instance.isEmpty)
                     }
-                    onEditorReady={setEditor}
+                    onEditorReady={handleDraftEditorReady}
                     minHeight="180px"
                     maxHeight="340px"
                   />
@@ -188,6 +210,7 @@ export function TaskForm({
                     // first keystroke autosaved that blank over the real note.
                     key={descriptionNoteId}
                     value={descriptionNote.content ?? ''}
+                    placeholder="Describe this task…"
                     onUpdate={onUpdate}
                     onEditorReady={handleBoundEditorReady}
                     noteId={descriptionNoteId}

@@ -2,6 +2,7 @@ import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import ListKeymap from "@tiptap/extension-list-keymap";
+import Placeholder from "@tiptap/extension-placeholder";
 import TextAlign from "@tiptap/extension-text-align";
 import Highlight from "@tiptap/extension-highlight";
 import Link from '@tiptap/extension-link';
@@ -34,7 +35,27 @@ import { DataTableExtension } from './plugins/DataTable/Extension';
 import { BubbleToolbar } from './BubbleToolbar';
 import { createMedia } from '@/api/mediaApi';
 import { useOpenNote } from '@/hooks/useOpenNote';
+import { isEmptyNoteHtml } from './emptyDoc';
 import './styles.scss';
+
+/**
+ * Shown on an empty note. It teaches the three structures the corpus is
+ * actually built out of — 5,962 list items, 2,073 checkboxes and 394 h2s — via
+ * the input rules that already exist, because a typed grammar is the only kind
+ * this editor's user adopts (docs/note-editing.md §1).
+ *
+ * This is the copy slot the `/` and `[[` grammars take over when they ship;
+ * until then it must not advertise them.
+ */
+const DEFAULT_PLACEHOLDER =
+  'Write something. Try “# ” for a heading, “- ” for a list, “[] ” for a checkbox.';
+
+/**
+ * Above this, placing the caret costs a full layout pass on a document that is
+ * already expensive to parse, and the note is a reference document being opened
+ * to read rather than a blank page waiting for a first sentence.
+ */
+const AUTOFOCUS_MAX_CHARS = 10_000;
 
 const baseExtensions = [
   StarterKit.configure({
@@ -127,6 +148,8 @@ export function Editor({
   maxHeight,
   fillHeight,
   noteId,
+  placeholder = DEFAULT_PLACEHOLDER,
+  autofocus = false,
 }: {
   value: string;
   onChange?: (_html: string) => void;
@@ -140,6 +163,13 @@ export function Editor({
   maxHeight?: string | number;
   fillHeight?: boolean;
   noteId?: string;
+  placeholder?: string;
+  /**
+   * Opt in to placing the caret on mount. Off by default: the task modal mounts
+   * this editor beside a title field that should get the focus instead, and a
+   * hover preview must never steal it at all.
+   */
+  autofocus?: boolean;
 }) {
   const rteRef = useRef<RichTextEditorRef>(null);
   const { openNote } = useOpenNote();
@@ -156,12 +186,30 @@ export function Editor({
   const extensions = useMemo(
     () => [
       ...baseExtensions,
+      // The defaults are what keep this a document-level hint: `is-editor-empty`
+      // is only added while the *whole* document is empty, and the stylesheet
+      // keys its ::before off that class. Without it, all 2,532 stored empty
+      // paragraphs would light up as you moved the caret through them.
+      Placeholder.configure({
+        placeholder,
+        showOnlyCurrent: true,
+        includeChildren: false,
+      }),
       DropdownExtension.configure({ noteId }),
       DataTableExtension.configure({ noteId }),
       QuestionExtension.configure({ noteId }),
     ],
-    [noteId],
+    [noteId, placeholder],
   );
+
+  // `useEditor` reads this once, at creation. A blank note wants the caret at
+  // the top; anything already written wants it at the end, where you left off.
+  const autofocusPosition = useMemo(() => {
+    if (!autofocus) return false;
+    if (value.length > AUTOFOCUS_MAX_CHARS) return false;
+    return isEmptyNoteHtml(value) ? 'start' : 'end';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autofocus]);
 
   const handleUpdate = () => {
     if (rteRef.current?.editor) {
@@ -349,9 +397,18 @@ export function Editor({
         }}
         extensions={extensions}
         content={value}
+        autofocus={autofocusPosition}
         RichTextFieldProps={{
           variant: "outlined",
           onClick: handleEditorAreaClick,
+          // Stop mui-tiptap injecting getEditorStyles(theme) as emotion CSS.
+          // It emitted `.css-HASH .ProseMirror x` (specificity 0,2,1), which
+          // outranked every rule in styles.scss written as `.ProseMirror x`
+          // (0,1,1) — so the app's own prose typography had been losing
+          // silently for two years, most visibly `marginBlock: 0` on every
+          // paragraph and heading. styles.scss now owns the prose stylesheet;
+          // see the ported block there for what this turned off.
+          RichTextContentProps: { disableDefaultStyles: true },
         }}
         sx={{
           ...(fillHeight && {
@@ -368,11 +425,12 @@ export function Editor({
             overflowX: 'hidden',
           },
           ...(isMobile && {
-            // On mobile, remove the editor's horizontal padding so content
-            // runs right up to the screen edges and maximizes usable area.
+            // 5px was buying width back from a line that ran the full screen.
+            // The measure cap does that job now, so the text can have a margin
+            // to breathe in instead of sitting on the screen edge.
             '& .MuiTiptap-RichTextField-content': {
-              paddingLeft: '5px',
-              paddingRight: '5px',
+              paddingLeft: '16px',
+              paddingRight: '16px',
             },
           }),
         }}

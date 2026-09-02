@@ -49,12 +49,30 @@ export const useUpdateNote = (): UseMutationResult<Note, Error, { id: string; no
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: ({ id, note }: { id: string; note: Partial<CreateOrUpdateNoteData> }) => 
+    mutationFn: ({ id, note }: { id: string; note: Partial<CreateOrUpdateNoteData> }) =>
       updateNote(id, note),
-    
+
+    // The app-wide default is `retry: false`, which meant a single offline blip
+    // or a 500 dropped the edit with nothing on screen to say so. Two retries
+    // cover the blip; a real failure still surfaces, now that the save path has
+    // an error state to surface it in.
+    retry: (failureCount, error: unknown) => {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      // 401/403 will not get better by asking again, and 4xx means the request
+      // itself is wrong.
+      if (status && status >= 400 && status < 500) return false;
+      return failureCount < 2;
+    },
+
     onSuccess: (data) => {
-      // Invalidate the specific note
-      queryClient.invalidateQueries({ queryKey: ['note', data.id] });
+      // Write the response straight into the note cache. Safe now that
+      // `NoteService.update` hydrates tags, so PATCH and GET return the same
+      // entity — before that this stripped `tags` and they stayed gone for the
+      // session (§2.8). Invalidating alone was not enough: it left the editor's
+      // host rendering the pre-save `version`, which §2.16's reconcile reads.
+      queryClient.setQueryData(['note', data.id], (old: Note | undefined) =>
+        old ? { ...old, ...data } : data,
+      );
       // Invalidate the notes list for this notebook
       queryClient.invalidateQueries({ queryKey: ['notes', 'byNotebook', data.notebookId] });
       // Also invalidate all notes queries

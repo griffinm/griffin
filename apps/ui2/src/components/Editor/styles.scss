@@ -9,7 +9,9 @@
 
   ul[data-type="taskList"] {
     li[data-checked="true"] {
-      color: oklch(55.1% 0.027 264.364);
+      // Was a hard-coded oklch() grey, which did not flip with the color
+      // scheme — the same shape of bug as the code-block background.
+      color: var(--prose-ink-done);
     }
   }
 
@@ -29,6 +31,372 @@
   }
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// Ported from mui-tiptap's getEditorStyles(theme)
+//
+// Editor.tsx passes `disableDefaultStyles`, so mui-tiptap no longer injects
+// that ~415-line emotion sheet. What follows is a faithful port of the rules
+// the stored documents actually depend on — deliberately no design change, so
+// any visual difference after this commit is a porting mistake and not a
+// choice. The typography/rhythm redesign lands on top of this separately.
+//
+// Scoped exactly as mui-tiptap scoped it — a descendant of the content root,
+// not a bare `.ProseMirror` — so the chat composer and the DataTable's nested
+// cell editors keep rendering exactly as they do today.
+//
+// Deliberately NOT ported:
+//   · the collaboration caret/label rules — no Collaboration extension is
+//     registered, so they never matched anything.
+//   · `[data-type="mention"]` — NoteLink renders a <span data-type="noteLink">
+//     with its own .note-link-pill styling; nothing emits a "mention" node here.
+//   · the blockquote rail — 0 of 814 notes use blockquote and it is not an
+//     offered affordance; a plain hairline keeps a pasted one legible.
+//   · MUI's font families and letter-spacing on headings and body text, which
+//     is how Roboto was reaching an Inter app.
+//   · MUI's purple on inline <code>, in a teal app, across 341 occurrences.
+//   · `white-space: pre !important` on <pre>, which was defeating the
+//     `pre-wrap` this file has always asked for and turning the corpus's
+//     largest note (75,301 chars, one <pre>) into a single horizontal scroll.
+// ───────────────────────────────────────────────────────────────────────────
+.MuiTiptap-RichTextContent-root .ProseMirror {
+  font-family: var(--prose-font);
+  font-size: var(--prose-size);
+  line-height: var(--prose-leading);
+
+  // ---- vertical rhythm ------------------------------------------------------
+  //
+  // For two years every block here rendered with `margin-block: 0`, because
+  // mui-tiptap's injected sheet outranked this file. The corpus is the receipt:
+  // 2,532 empty paragraphs across 583 of 814 notes, 180 of them immediately
+  // before a heading. Those empties are not going anywhere — batch-rewriting
+  // 583 notes through a save path with no version history is the single worst
+  // risk available (§6) — so notes written under the old rules now read a
+  // little airy. That is the accepted trade; the CSS collapse rule that would
+  // tighten them lives only in the read-only renderers, because in the editor
+  // it applies to the paragraph the caret is in and everything below jumps as
+  // you type (§4 T1 ③).
+  p {
+    margin-block: 0 var(--prose-space-block);
+  }
+
+  ul, ol, blockquote, pre, .tableWrapper, table, hr {
+    margin-block: 0 var(--prose-space-block);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    margin-block: var(--prose-space-section) var(--prose-space-after-heading);
+    line-height: 1.25;
+  }
+
+  // Inside a list item the block rhythm above would compound: every checkbox
+  // row carries a paragraph, and a nested list adds its own bottom margin on
+  // top of its parent's. A task item's <li> is a flex container, so those
+  // margins cannot even collapse away. Lists are the primary unit of thought
+  // here — 5,962 items across 571 notes — and they should read as rows, not as
+  // a stack of paragraphs.
+  li p {
+    margin-block-end: 0;
+  }
+
+  li p + p {
+    margin-block-start: var(--prose-space-block);
+  }
+
+  li ul, li ol {
+    margin-block: 0;
+  }
+
+  // A heading belongs to what follows it, so nothing adds space in between.
+  // Note there is no `heading + *` rule to write: ReactNodeViewRenderer wraps
+  // every heading in a `div.react-renderer`, so the heading is never actually
+  // the previous *sibling* of the block below it. It needs no rule either —
+  // every other block above starts at margin zero by construction.
+
+  // No leading gap at the top of the document and no trailing one at the bottom;
+  // the field's own padding owns those edges. The second selector in each pair
+  // reaches through that same NodeView wrapper: a margin on the heading inside
+  // it collapses straight out through the div, so zeroing only the div would
+  // leave a note that opens on a heading with 43px of dead space above it.
+  > :first-child,
+  > :first-child > :first-child {
+    margin-block-start: 0;
+  }
+
+  > :last-child,
+  > :last-child > :last-child {
+    margin-block-end: 0;
+  }
+
+  // ---- measure --------------------------------------------------------------
+  //
+  // Capped, not centered: the note's title sits left-aligned directly above
+  // this, and a centered column would fail to line up with the name of the
+  // thing it belongs to. Wide blocks opt out — 83 prose tables across 67 notes
+  // are load-bearing, and squeezing them into 68ch would put every one of them
+  // behind a horizontal scrollbar.
+  > * {
+    max-width: var(--prose-measure);
+  }
+
+  // `.node-dataTable` rather than `.data-table-component`: ReactNodeViewRenderer
+  // puts a `div.react-renderer.node-<name>` between the editor and the
+  // component's own root, and it is that wrapper the cap above lands on.
+  > :is(pre, table, .tableWrapper, .node-dataTable, hr) {
+    max-width: none;
+  }
+
+  // ---- heading scale --------------------------------------------------------
+  //
+  // Rebuilt around h2, which is the de-facto section header in this corpus (160
+  // notes, 394 occurrences — more than h1 and h3 put together) and now sits a
+  // clear step below the note's own 28px title. h4–h6 render as h3: usage is
+  // 5 / 0 / 0, so they are three sizes nobody asked for. Per §5 all six levels
+  // stay *registered* — narrowing `options.levels` would delete the parse rule
+  // for <h4> and silently demote the 2 notes that have one to paragraphs.
+  h1 {
+    font-size: 1.5rem;
+    letter-spacing: -0.012em;
+  }
+
+  h2 {
+    font-size: 1.25rem;
+    letter-spacing: -0.008em;
+  }
+
+  h3, h4, h5, h6 {
+    font-size: 1.0625rem;
+  }
+
+  a:not([data-type='mention']) {
+    color: var(--mantine-color-anchor);
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  // Inline code, 341 occurrences across 153 notes. Tinted ink rather than the
+  // body colour it inherited when MUI's purple went away — enough to read as
+  // code, quiet enough to sit inside a sentence.
+  :not(pre) > code {
+    color: var(--prose-code-ink);
+  }
+
+  // Browsers already cycle disc/circle/square, but that cycle restarts against
+  // whatever depth the editor itself is nested at, so it is pinned explicitly.
+  ol {
+    list-style-type: decimal;
+    ol { list-style-type: lower-alpha;
+      ol { list-style-type: lower-roman;
+        ol { list-style-type: decimal;
+          ol { list-style-type: lower-alpha;
+            ol { list-style-type: lower-roman; }
+          }
+        }
+      }
+    }
+  }
+
+  ul {
+    list-style-type: disc;
+    ul { list-style-type: circle;
+      ul { list-style-type: square;
+        ul { list-style-type: disc;
+          ul { list-style-type: circle;
+            ul { list-style-type: square; }
+          }
+        }
+      }
+    }
+  }
+
+  // Load-bearing for all 2,073 checkboxes: TaskItem's NodeView renders
+  // `<li><label><input></label><div>…</div></li>`, and without the flex row the
+  // checkbox stacks above its text rather than sitting beside it.
+  ul[data-type='taskList'] {
+    list-style: none;
+    padding: 0;
+
+    li {
+      display: flex;
+
+      > label {
+        flex: 0 0 auto;
+        margin-right: 0.5rem;
+        user-select: none;
+      }
+
+      > div {
+        flex: 1 1 auto;
+      }
+    }
+  }
+
+  blockquote {
+    margin-inline: 0;
+    padding-left: 1rem;
+    border-left: 3px solid var(--mantine-color-default-border);
+  }
+
+  pre {
+    border: 1px solid var(--prose-code-border);
+    // Monospace faces tend to run tall in a block; MUI trimmed this and the
+    // 240 stored code blocks were laid out against it.
+    line-height: 1.4;
+    font-family: var(--font-mono);
+    // 48 code blocks exceed 2,000 characters and 13 exceed 10,000. Folded to a
+    // screenful that scrolls in place, rather than a wall you have to scroll
+    // the whole note past. `data-expanded` is the escape hatch for a future
+    // expand control; print always gets the whole thing.
+    max-height: 26em;
+    overflow-y: auto;
+
+    &[data-expanded] {
+      max-height: none;
+      overflow-y: visible;
+    }
+  }
+
+  img:not(.ProseMirror-separator) {
+    max-width: 100%;
+    height: auto;
+    // inline-flex positions the image correctly whether ResizableImage is
+    // configured inline or not.
+    display: inline-flex;
+
+    &.ProseMirror-selectednode {
+      outline: 3px solid var(--mantine-primary-color-filled);
+    }
+  }
+
+  hr {
+    border-width: 0;
+    border-top-width: thin;
+    border-style: solid;
+    border-color: var(--mantine-color-dimmed);
+
+    &.ProseMirror-selectednode {
+      border-color: var(--mantine-primary-color-filled);
+    }
+  }
+
+  // ---- prose tables (83 across 67 notes) --------------------------------
+  table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    // No `margin: 0` here: it would tie with the rhythm rule above on
+    // specificity and win on source order, leaving tables flush against the
+    // paragraph beneath them.
+    overflow-x: auto;
+    overflow-y: hidden;
+    // display:block is what gives a too-wide table a horizontal scrollbar when
+    // there is no .tableWrapper (i.e. read-only rendering). It also disables
+    // table layout, which is why DataTable restores `display: table` below.
+    display: block;
+
+    td,
+    th {
+      min-width: 1em;
+      border: 1px solid var(--mantine-color-default-border);
+      padding: 3px 5px;
+      vertical-align: top;
+      box-sizing: border-box;
+      // The resize handle and selected-cell overlay are positioned against it.
+      position: relative;
+
+      > * {
+        margin-bottom: 0;
+      }
+    }
+
+    th {
+      font-weight: 500;
+      text-align: left;
+      background-color: var(--mantine-color-default-hover);
+    }
+  }
+
+  // In editable mode ProseMirror wraps the table in a scrolling div, so the
+  // table itself goes back to being a real table.
+  .tableWrapper {
+    overflow-x: auto;
+
+    table {
+      overflow: hidden;
+      display: table;
+    }
+  }
+
+  .selectedCell:after {
+    z-index: 1;
+    position: absolute;
+    content: '';
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    background: rgba(200, 200, 255, 0.4);
+    pointer-events: none;
+  }
+
+  &[contenteditable='true'] {
+    .column-resize-handle {
+      position: absolute;
+      right: -2px;
+      top: -1px;
+      bottom: -2px;
+      width: 4px;
+      // Above any cell background, header or not.
+      z-index: 1;
+      background-color: var(--mantine-primary-color-filled);
+      pointer-events: none;
+    }
+
+    &.resize-cursor {
+      cursor: col-resize;
+    }
+  }
+
+  &[contenteditable='false'] {
+    .column-resize-handle {
+      display: none;
+    }
+
+    // prosemirror-tables' columnResizing plugin adds .resize-cursor and starts
+    // listening regardless of `editable`, so read-only has to refuse the events.
+    &.resize-cursor {
+      pointer-events: none;
+    }
+  }
+
+  // The placeholder channel. Nothing sets `data-placeholder` yet — the
+  // Placeholder extension is a separate change — but this is the rule it needs.
+  p.is-editor-empty:first-of-type::before {
+    color: var(--mantine-color-placeholder);
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
+
+  // The only way out of an atom node (Prompt, DataTable, Dropdown) when it is
+  // the first or last block in the document.
+  .ProseMirror-gapcursor:after {
+    border-color: var(--mantine-color-text);
+  }
+}
+
+// Pasted screenshots are the whole image corpus (94 of 94), and a PNG with a
+// transparent background and black labels is unreadable on a dark page.
+// Chrome does the same thing when you open an image in its own tab.
+[data-mantine-color-scheme='dark'] .MuiTiptap-RichTextContent-root .ProseMirror {
+  img:not(.ProseMirror-separator) {
+    background-color: var(--mantine-color-gray-2);
+    color: var(--mantine-color-black);
+  }
+}
+
 .ProseMirror {
   outline: none;
 
@@ -36,9 +404,12 @@
     margin: 0.5em 0;
   }
 
+  // The !important that used to be on font-weight and the font-size rules below
+  // is gone: it was only ever there to outrank mui-tiptap's injected sheet,
+  // which Editor.tsx now switches off.
   h1, h2, h3, h4, h5, h6 {
     margin: 1em 0 0.5em 0;
-    font-weight: 600 !important;
+    font-weight: 600;
   }
 
   // Collapsible heading styles
@@ -46,9 +417,23 @@
     display: none;
   }
 
+  // display: flex, not inline-flex. The NodeViewWrapper *is* the h1–h6 element,
+  // so inline-flex made every heading in the document inline-level — which is
+  // part of why heading margins misbehaved, and why the rhythm above would not
+  // have taken hold on its own. `.heading-content` stays auto-width so the
+  // toggle sits just after the text rather than out at the right edge.
+  //
+  // (Moving the toggle into the left gutter is the other half of this, and it
+  // stays with the outline pane in T3-2: the field's left padding is 12px on
+  // mobile, not enough to hold a chevron without clipping it.)
   .collapsible-heading {
-    display: inline-flex;
+    display: flex;
     align-items: baseline;
+  }
+
+  .heading-content {
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .collapse-toggle {
@@ -85,25 +470,32 @@
   }
 
   h1 {
-    font-size: 1.75rem !important;
+    font-size: 1.75rem;
   }
 
   h2 {
-    font-size: 1.5rem !important;
+    font-size: 1.5rem;
   }
 
   h3 {
-    font-size: 1.25rem !important;
+    font-size: 1.25rem;
   }
 
   h4 {
-    font-size: 1rem !important;
+    font-size: 1rem;
   }
 
   h5 {
-    font-size: 0.9rem !important;
+    font-size: 0.9rem;
   }
-  
+
+  // h6 never needed a rule here, because it was the one level this file did not
+  // override and so kept mui-tiptap's size (MUI subtitle2, 0.875rem). Stated
+  // explicitly now that there is nothing to fall back to. 0 notes use h6.
+  h6 {
+    font-size: 0.875rem;
+  }
+
   ul, ol {
     padding-left: 0.25em;
   }
@@ -127,8 +519,13 @@
     -webkit-box-decoration-break: clone;
   }
 
+  // --prose-code-bg, not --mantine-color-gray-0: that token has a single
+  // definition (#f8f9fa) and does not flip with the color scheme. The rule was
+  // harmless only because mui-tiptap's background won; the moment
+  // disableDefaultStyles landed it would have painted a near-white slab behind
+  // all 240 code blocks in dark mode.
   pre {
-    background-color: var(--mantine-color-gray-0);
+    background-color: var(--prose-code-bg);
     padding: 1em;
     border-radius: 4px;
     white-space: pre-wrap;
@@ -147,6 +544,13 @@
 @media print {
   .ProseMirror .collapsed-content {
     display: block !important;
+  }
+
+  // A folded code block would print as a cropped screenful with the rest
+  // silently missing.
+  .MuiTiptap-RichTextContent-root .ProseMirror pre {
+    max-height: none;
+    overflow-y: visible;
   }
 }
 

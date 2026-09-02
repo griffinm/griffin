@@ -16,8 +16,11 @@ Log and docs/deployment.md).
 A description can now be written **before** the task is saved (Log 2026-08-12); the create-time
 editor buffers into form state and rides along on `POST /tasks`. No draft tasks were introduced.
 
-**Agreed next:** **`T1-3`** — stylesheet commit A (`disableDefaultStyles` + faithful port). The real
-next project, and the thing `T1-5`'s typography work builds on.
+**Agreed next:** **`T1-8`** — `note_versions`. It was pulled up the list to make everything already
+shipped safe, and `T1-7` has just made that concrete: the reconcile bar asks before overwriting, but
+a flush-on-hidden can still last-write-win over an outside edit the app has not refetched yet, and
+today nothing can undo that. Same pass wraps the un-awaited `addNote` + four `associate*` calls in
+`Promise.allSettled` (§4 T1 ⑦).
 
 `U-2` closing means the repair script is no longer a prerequisite for `T1-3`…`T1-7`. Keep
 `repair-question-answers` in `package.json` as an audit tool, but it should now always report 0.
@@ -36,11 +39,11 @@ Ordered as §8. `Ref` points at the sections that specify the item.
 |---|---|---|---|---|
 | **T1-1** | Nested checklists | §4 T1 ① | ✅ | `0b6abe8` 2026-07-31 |
 | **T1-2** | Search extraction + `deletedAt` filters + preview backfill (+ `U-2` repair) | §2.10, §2.11 | ✅ | `8afe93f` 2026-07-31 |
-| **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ⬜ | — |
-| **T1-4** | Placeholder + autofocus + delete-empty-on-unmount | §4 T1 ② | ⬜ | — |
-| **T1-5** | Stylesheet commit B — rhythm, measure, typography, dark mode | §4 T1 ③ | ⬜ | — |
-| **T1-6** | `getHTML()` one-liner, then the dirty-ref rewrite | §2.2 | 🔨 one-liner done; **dirty-ref rewrite still open** | `3908e10` 2026-08-03 |
-| **T1-7** | Save path: flush, maxWait, partials, status, shadow buffer **+ AI-chat reconcile** | §2.7, §2.8, §2.16, §4 T1 ⑥ | ⬜ | — |
+| **T1-3** | Stylesheet commit A — `disableDefaultStyles` + faithful port | §2.3, §4 T1 ③ | ✅ | `dbc1248` 2026-09-01 |
+| **T1-4** | Placeholder + autofocus + delete-empty-on-unmount | §4 T1 ② | ✅ | `62f6910` 2026-09-01 |
+| **T1-5** | Stylesheet commit B — rhythm, measure, typography, dark mode | §4 T1 ③ | ✅ | `d4927f4` 2026-09-01 |
+| **T1-6** | `getHTML()` one-liner, then the dirty-ref rewrite | §2.2 | ✅ | `3908e10` 2026-08-03 + `2540bbe` 2026-09-01 |
+| **T1-7** | Save path: flush, maxWait, partials, status, shadow buffer **+ AI-chat reconcile** | §2.7, §2.8, §2.16, §4 T1 ⑥ | ✅ | `0e8385a` 2026-09-01 |
 | **T1-8** | `note_versions` | §4 T1 ⑦ | ⬜ | — |
 | **T1-9** | Collapse restore + the two guards | §2.4 | ⬜ | — |
 | **T1-10** | Paste: markdown + `Mod-Shift-V` + multi-file images | §4 T1 ④ | ⬜ | — |
@@ -78,6 +81,190 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 ### Log
 
 _Newest first._
+
+- **2026-09-01** — `T1-7` **saving is honest now, and the AI chat can no longer be overwritten in
+  silence.** The two ship together because they have to (§2.16): the shadow buffer restores on
+  "the server has not moved since", and shipping it before the reconcile would have offered to
+  restore a stale draft over the assistant's edit.
+  New `useNoteSave` owns the whole path. 500ms debounce **plus a 3000ms maxWait**, so continuous
+  typing can no longer defer a save indefinitely — three minutes of uninterrupted typing used to
+  send *zero* requests, and a reload in that window lost all of it. Flushes on unmount, on
+  `visibilitychange → hidden`, and on `beforeunload` via `fetch(…, { keepalive: true, credentials:
+  'include' })` — fetch and not `sendBeacon`, which cannot set `Content-Type`. Everything routes
+  through one dirty-gated `runSave`, so four callers cannot produce four requests. A `shouldSave`
+  predicate lets NoteView keep the unmount flush from PATCHing the note `T1-4` is about to delete
+  for being empty and unnamed.
+  **Failure is visible for the first time.** `useUpdateNote` had no `onError` and the app-wide
+  default is `retry: false`, so a 500, an expired JWT or an offline blip dropped the burst with
+  nothing on screen — while the delete path, which runs eighty times ever, had both a success and an
+  error toast. Now two retries (never on a 4xx), a persistent **"Not saved — Retry"** in the title
+  row, and a `griffin-note-draft:<id>` buffer written *before* each request and cleared only by a
+  confirmed 200. "Saving…" appears only after 400ms in flight and "Saved" fades after 2s, so a fast
+  save never flickers. Restore is gated on `baseVersion === note.version` and is the only path
+  allowed to call `setContent` on a mounted note editor.
+  **Partials.** Content saves send `{content}`, title saves send `{title}`. Renaming a note within
+  500ms of typing used to visibly revert, because each save resent the other's field from a
+  possibly-stale cache.
+  Three things worth remembering:
+  **① §2.16's proposed trigger does not fire.** The plan says to hang the reconcile off the note
+  query's `refetchOnWindowFocus`, "already enabled" — but React Query only refetches on focus when a
+  query is **stale**, and `useNote` sets `staleTime: 5 minutes`. The reconcile would have sat there
+  looking correct and never running. Replaced with two real triggers: the chat's `onComplete`
+  invalidates `['note']` the moment an assistant turn finishes (the same-tab case, which is the
+  actual reported scenario — the drawer renders *beside* the editor, so there is no focus change to
+  hang anything on), and NoteView explicitly refetches its own note when the tab becomes visible.
+  **② The `setQueryData` §2.8 warns about is now safe, because the server changed.**
+  `NoteService.update` returns its row through `addTagsToNotes`, so PATCH and GET are finally the
+  same entity. Without that, writing the response into the cache stripped `tags` and — with a
+  5-minute staleTime and `key={noteId}` preventing a remount — they stayed gone for the session.
+  Invalidating alone was not enough: it left the host rendering the pre-save `version`, which is
+  exactly what the reconcile reads. Covered by a test that adds a tag, types, and asserts the tag
+  is still on screen after the first autosave.
+  **③ A flush on `hidden` still resolves a conflict by winning it.** Switching tabs writes your
+  local edit before anything has refetched, so if the assistant changed the note while you were
+  away, last-write-wins and you are never asked. The chat invalidation above shrinks that window to
+  almost nothing in the same-tab case, but it does not close it — `T1-8`'s `note_versions` is what
+  makes it recoverable, which is a large part of why it was pulled up the list. Worth knowing rather
+  than assuming the bar catches everything.
+  21/21 browser checks, including both conflict branches driven end to end, plus the `T1-4`,
+  `T1-5` and `T1-6` suites re-run green (43 more).
+
+- **2026-09-01** — `T1-6` **the dirty ref, and the second host that had the same bug.** The
+  one-liner landed in `3908e10`; this is the other half.
+  `NoteView` now has exactly one `flushSave()`, and it is the only thing in the save path that calls
+  `getHTML()` — 3.20ms on a real 23.7k-char note, 9.29ms on the 71k one, so it should happen once
+  per save and not once per anything else. A `dirtyRef` gates it, which is what makes the function
+  safe to call from more than one place: a save with nothing to save sends no request. That is
+  precisely what `T1-7` needs, since it will call this from a flush, a maxWait, a
+  `visibilitychange` and a `beforeunload`.
+  **Fed by `onUpdate`, not `onTransaction` as §2.2 sketches it.** Checked against
+  `@tiptap/core@2.5.7` (`dist/index.js:4280`): `transaction` is emitted for *every* dispatch, so a
+  dirty flag fed from it would mark the note dirty every time the caret moved. `update` is emitted
+  only when `transaction.docChanged` **and** the transaction did not set `preventUpdate` — which is
+  exactly what `setContent(html, false)` sets, so re-seeding the editor from the server can never be
+  mistaken for the user typing. That matters for `T1-7`'s reconcile, which re-seeds on exactly that
+  path. Verified: a typing burst is one PATCH, a second burst is one more, and moving the caret
+  around sends nothing at all.
+  **`TaskForm` had the same defect, slightly worse.** Its draft editor called `getHTML()` into React
+  state on every keystroke — serializing the whole document *and* re-rendering the modal, once per
+  character — when nothing wanted the HTML until submit. It now tracks a boolean for the
+  close-guard and reads the editor through a ref at submit. Verified end to end through the UI:
+  creating a task with a description still posts one `POST /tasks` carrying `descriptionHtml`.
+  7/7 browser checks.
+
+- **2026-09-01** — `T1-5` **the prose gets rhythm, a measure and a scale.** Built on `T1-3`'s
+  ownership transfer, so this commit is only design.
+  **Rhythm.** A token layer in `index.css` (`--prose-font/size/leading/measure/space-block/
+  space-section/space-after-heading/rule/code-bg/code-border/code-ink/ink-done`) with a dark
+  override, then `p { margin-block: 0 var(--prose-space-block) }`, headings at
+  `--prose-space-section` above and `--prose-space-after-heading` below, and leading 1.7. The 2,532
+  stored empty paragraphs now read as genuine double-spacing; per §4 T1 ③ the collapse rule lives
+  only in `HtmlPreview` and `shared-note.css` as `p:empty { display: none }` — in the editor it
+  would apply to the paragraph the caret is in and shove the document down a line on the first
+  keystroke.
+  **Measure** capped at `68ch` (686px in Inter at 16px) but **not centered**: the note's title is
+  left-aligned directly above the body, and centering the column would misalign a note from its own
+  name. `pre`, `table`, `.tableWrapper` and the data table opt out to full width.
+  **Scale** rebuilt around h2 — 24 / 20 / 17px against a note title raised from 20px to **28px/600**,
+  which it should always have outranked. h4–h6 render as h3 (usage 5 / 0 / 0); all six levels stay
+  registered, because narrowing `options.levels` deletes the `<h4>` parse rule and silently demotes
+  stored h4s to paragraphs (§5). Mobile editor padding 5px → 16px, which the measure cap paid for.
+  Three things worth remembering, two of them found by looking at a screenshot rather than by an
+  assertion:
+  **① `ReactNodeViewRenderer` wraps every heading in a `div.react-renderer`.** So a heading is never
+  the previous *sibling* of the block below it: the `:is(h1..h6) + *` rule the plan calls for can
+  never match, and is not needed — every other block starts at margin zero already. It bites in the
+  other direction too: a top margin on the heading collapses straight out through that div, so
+  `> :first-child { margin-block-start: 0 }` left a note that opens on a heading with 43px of dead
+  space above it. Both `:first-child` and `:last-child` now reach one level further in. The same
+  wrapper is why the measure's escape list keys off `.node-dataTable` and not
+  `.data-table-component`.
+  **② Block rhythm compounds inside a list item.** Every checkbox row carries a paragraph and a
+  nested list carries its own bottom margin, and a task item's `<li>` is a flex container, so none
+  of it collapses away — checklists rendered as a stack of paragraphs and the gap before a heading
+  after a list was visibly wider than every other section gap. `li p`, `li p + p` and `li ul, li ol`
+  are reset. Assertions were all green while this was wrong; the screenshot is what caught it.
+  **③ `.collapsible-heading` was `display: inline-flex`.** The NodeViewWrapper *is* the h element,
+  so every heading in every note was inline-level — part of why heading margins misbehaved, and the
+  rhythm above would not have held without fixing it. Now `display: flex` with `.heading-content` at
+  `flex: 0 1 auto` so the toggle still sits just after the text. Moving that toggle into the left
+  gutter stays with **T3-2**: the field's left padding is 12px, which is not enough to hold a
+  chevron without clipping it, and doing it here would have shifted headings twice.
+  Also retokenized: a ticked checklist item's text was a hard-coded `oklch()` grey that did not flip
+  with the color scheme — the same shape of bug as the code background `T1-3` caught. 18/18 browser
+  checks in both schemes.
+
+- **2026-09-01** — `T1-4` **a new note names itself, and stops leaving a corpse if you walk away.**
+  Three small things that only make sense together.
+  **①** `@tiptap/extension-placeholder@2.5.7` (pinned, matching the other Tiptap pins), rendered
+  through the `p.is-editor-empty:first-of-type::before` rule `T1-3` ported. It is a **document**
+  hint, not a per-block one: the extension only adds `is-editor-empty` while the whole document is
+  empty, so none of the 2,532 stored empty paragraphs light up as the caret passes through them —
+  verified by putting the caret inside one and asserting the class is absent. Copy deliberately
+  teaches only grammar that exists today (`# `, `- `, `[] ` — the three structures the corpus is
+  built out of); it is the slot the `/` and `[[` grammars take over, and until they ship it must not
+  advertise them.
+  **②** `autofocus` is opt-in per host, `'start'` on an empty note and `'end'` otherwise, skipped
+  above 10,000 chars. NoteView opts in *except* for a brand-new note, where the title opens for
+  editing instead — two autofocuses in one view would only race. Enter on the title now moves the
+  caret into the body, so naming a note and writing it are one gesture.
+  **③** Leaving a note still called "New Note" with an empty body deletes it instead of keeping it.
+  This is the residue of `/notes/new` POSTing a note as a side effect of being *visited*: 67 of the
+  80 soft-deleted notes are under 50 characters, and Delete had become a janitor's tool.
+  Two things worth remembering:
+  **① The delete is scheduled, not run.** StrictMode's dev double-mount runs the cleanup and then
+  the effect again on the same instance, so a delete issued directly from the cleanup would destroy
+  every new note the moment it opened. A `setTimeout(…, 0)` cancelled on the way back into the
+  effect survives that; every delete case in the suite asserts the note is *still there* after
+  merely opening it, precisely to catch this. It is the same double-mount that silently destroyed
+  every inserted question node until 2026-08-03 (`U-8`).
+  **② It only fires on a client-side route change**, because a hard navigation tears down the JS
+  context before the timeout can run — which cost a red test until the suite stopped using
+  `page.goto` and started clicking the breadcrumb like a person would. So closing the browser tab on
+  an untouched new note still leaves the row. That is the same gap `T1-7` closes for saves with
+  `visibilitychange`/`beforeunload`, and it should pick this up while it is there.
+  Emptiness is judged by `isEmptyNoteHtml` (new, in `components/Editor/emptyDoc.ts`), which rejects
+  by node name first — a note whose only content is a pasted screenshot, a table or a `<prompt>` is
+  *not* empty, and tag-stripping cannot see attribute-borne text. 18/18 browser checks.
+
+- **2026-09-01** — `T1-3` **the editor owns its prose stylesheet.** One prop —
+  `RichTextContentProps: { disableDefaultStyles: true }` — stops mui-tiptap injecting
+  `getEditorStyles(theme)`, and `Editor/styles.scss` picks up the ~29 selector groups the stored
+  documents actually stand on. Scoped exactly as mui-tiptap scoped it
+  (`.MuiTiptap-RichTextContent-root .ProseMirror`, not a bare `.ProseMirror`) so the chat composer
+  and the DataTable's nested cell editors — which were never in that sheet's reach — render
+  identically. Not ported: the collaboration caret (no such extension registered),
+  `[data-type="mention"]` (NoteLink is a `span[data-type="noteLink"]` with its own pill), and the
+  blockquote rail (§5 — 0 notes, a hairline is enough for a pasted one).
+  **Deliberately still zero block margins.** `margin-block: 0` on headings, paragraphs and lists is
+  ported *unchanged*, so this commit is a pure ownership transfer and any visual difference is a
+  porting mistake rather than a design decision. Rhythm is `T1-5`'s job.
+  Verified as a **diff, not an assertion**: a headless-browser probe captured computed styles and
+  geometry for every ported rule in both color schemes, then the same probe was run against the
+  stashed tree as a control. 38 differences, every one accounted for — Roboto→Inter on body and
+  headings, MUI blue→Mantine teal on links, MUI **purple→inherited ink on inline `<code>`** across
+  341 occurrences, `white-space: pre !important`→`pre-wrap` (the 75,301-char single-`<pre>` note
+  stops being one horizontal scrollbar), MUI alpha overlays→Mantine border/hover tokens, and a 9px
+  table-width shift that is just Inter's metrics under `table-layout: fixed`. Everything load-bearing
+  held: all three checkboxes measured `beside: true` (label box ends before its text box begins, on
+  the same line), heading sizes and weights byte-identical, `td > p { margin-bottom: 0 }`, the
+  `.tableWrapper` `display: table` restore, and the four rules that only matter when something goes
+  wrong — `.selectedCell:after`, `.column-resize-handle`, `.ProseMirror-gapcursor:after` and
+  `p.is-editor-empty:first-of-type::before` — all present and correctly scoped.
+  Three things worth remembering:
+  **① The `pre` booby trap was real and is defused.** `styles.scss` asked for
+  `background: var(--mantine-color-gray-0)`, a token with exactly one definition (`#f8f9fa`) that
+  does not flip with the color scheme. It was inert only because mui-tiptap's background outranked
+  it; the moment this landed it would have painted a near-white slab behind all 240 code blocks in
+  dark mode. New `--prose-code-bg` / `--prose-code-border` tokens in `index.css`, with a dark
+  override — measured `rgb(31,31,31)` in dark, `#f8f9fa` in light. `T1-5` grows that token group.
+  **② `h6` was the one level this file never overrode**, so it had been silently living on MUI's
+  `subtitle2` (0.875rem). Stated explicitly now that there is no fallback; the probe confirms 14px
+  before and after. The `!important` on every other heading — the scar tissue from losing this
+  specificity war — is gone.
+  **③ TipTap drops an `<img>` with a `data:` URI outright**, which cost a while during verification:
+  the probe's inline 1×1 PNG never appeared in the document and read as "the image rule is broken."
+  A real S3 URL parses fine. Worth knowing before anyone writes an image test.
 
 - **2026-08-13** — **Creating a task takes one Save again.** Staying open after create was
   deliberate while the description note could only exist once the task did — that first Save was

@@ -112,6 +112,14 @@
 
 .shared-note-content p { margin: 0.6em 0; }
 
+/*
+ * The 2,532 hand-typed empty paragraphs across 583 notes are margins that the
+ * editor's CSS used to swallow. Here they are pure double-spacing, and there is
+ * no caret for the rule to fight with, so they collapse. Same rule in
+ * HtmlPreview; deliberately absent from the editor (§4 T1 ③).
+ */
+.shared-note-content p:empty { display: none; }
+
 .shared-note-content a {
   color: #4dabf7;
   text-decoration: none;
