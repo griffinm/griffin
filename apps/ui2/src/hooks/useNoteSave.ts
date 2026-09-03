@@ -10,23 +10,15 @@ export const SAVE_DEBOUNCE = 500;
  * a reload in that window lost every character of it silently (§2.7).
  */
 export const SAVE_MAX_WAIT = 3000;
-/**
- * A save that finishes quickly should not flash "Saving…" at you. Below this,
- * the whole round trip happens without the status line ever changing.
- */
-const SAVING_VISIBLE_AFTER = 400;
-/** How long "Saved" lingers before the line goes quiet again. */
-const SAVED_VISIBLE_FOR = 2000;
 
 const DRAFT_PREFIX = 'griffin-note-draft:';
 const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * `idle` renders nothing at all — including while there are unsaved changes,
- * because a permanent "unsaved" badge on an editor that saves every half second
- * is noise. `error` is the only state that persists.
+ * Routine autosaves are deliberately silent. `error` is the only visible state
+ * because it gives the user an action to take when a write fails.
  */
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type SaveStatus = 'idle' | 'error';
 
 interface StoredDraft {
   html: string;
@@ -122,13 +114,10 @@ export function useNoteSave({
 }) {
   const updateNoteMutation = useUpdateNote();
   const [status, setStatus] = useState<SaveStatus>('idle');
-  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
   const dirtyRef = useRef(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
   const maxWaitRef = useRef<NodeJS.Timeout | null>(null);
-  const savingIndicatorRef = useRef<NodeJS.Timeout | null>(null);
-  const savedIndicatorRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightRef = useRef(false);
   /** One coalesced pending document per note, kept in insertion order. */
   const queuedSavesRef = useRef<Map<string, PendingSave>>(new Map());
@@ -179,11 +168,6 @@ export function useNoteSave({
         baseVersion,
       });
 
-      if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
-      savingIndicatorRef.current = setTimeout(() => {
-        if (currentNoteIdRef.current === targetNoteId) setStatus('saving');
-      }, SAVING_VISIBLE_AFTER);
-
       // mutateAsync, not mutate with per-call callbacks: React Query drops those
       // when the component unmounts mid-flight, which is exactly the shape of
       // the unmount flush — and is how every inserted question node used to be
@@ -196,7 +180,6 @@ export function useNoteSave({
           // mistaken for an outside edit on the next render.
           onSavedVersionRef.current?.(targetNoteId, updated.version);
           inFlightRef.current = false;
-          if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
           if (currentNoteIdRef.current === targetNoteId) {
             baseVersionRef.current = updated.version;
           }
@@ -224,17 +207,10 @@ export function useNoteSave({
           // Do not display note A's acknowledgement in note B's title row.
           if (currentNoteIdRef.current !== targetNoteId) return;
 
-          setLastSavedAt(new Date());
-          setStatus('saved');
-          if (savedIndicatorRef.current) clearTimeout(savedIndicatorRef.current);
-          savedIndicatorRef.current = setTimeout(
-            () => setStatus((s) => (s === 'saved' ? 'idle' : s)),
-            SAVED_VISIBLE_FOR,
-          );
+          setStatus('idle');
         })
         .catch(() => {
           inFlightRef.current = false;
-          if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
           // If the user already navigated away, do not show this note's failure
           // on the newly opened note. Its local draft remains available.
           if (currentNoteIdRef.current !== targetNoteId) {
@@ -433,14 +409,11 @@ export function useNoteSave({
   useEffect(() => {
     return () => {
       flushRef.current();
-      if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
-      if (savedIndicatorRef.current) clearTimeout(savedIndicatorRef.current);
     };
   }, [noteId]);
 
   return {
     status,
-    lastSavedAt,
     onUpdate,
     flush,
     cancel,

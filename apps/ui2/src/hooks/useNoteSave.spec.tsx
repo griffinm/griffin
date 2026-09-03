@@ -85,6 +85,7 @@ describe('useNoteSave', () => {
       id: 'note-1',
       note: { content: '<p>first edit</p>' },
     });
+    expect(result.status).toBe('idle');
 
     html = '<p>second edit</p>';
     act(() => {
@@ -120,5 +121,6 @@ describe('useNoteSave', () => {
 
     expect(onSavedVersion).toHaveBeenLastCalledWith('note-1', 3);
     expect(result.isSaving()).toBe(false);
+    expect(result.status).toBe('idle');
   });
 });

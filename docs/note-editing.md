@@ -82,6 +82,10 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 _Newest first._
 
+- **2026-09-03** — Routine note autosaves are silent. The transient "Saving…" / "Saved" label
+  was inserted between the tag field and action menus, so its changing width made the tag field
+  bounce horizontally while someone typed. The actionable **"Not saved — Retry"** failure state
+  remains visible.
 - **2026-09-01** — `T1-7` **saving is honest now, and the AI chat can no longer be overwritten in
   silence.** The two ship together because they have to (§2.16): the shadow buffer restores on
   "the server has not moved since", and shipping it before the reconcile would have offered to
