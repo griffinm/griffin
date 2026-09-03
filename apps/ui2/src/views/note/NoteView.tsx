@@ -68,10 +68,19 @@ export function NoteView() {
     return !(title === NEW_NOTE_TITLE && isEmpty);
   }, []);
 
+  // A successful PATCH increments the same version watched by the outside-edit
+  // reconciler. Accept it synchronously as this editor's own baseline so the
+  // cache update cannot be mistaken for another writer (and cannot trigger a
+  // document-replacing setContent that moves the cursor).
+  const acceptSavedVersion = useCallback((savedNoteId: string, version: number) => {
+    if (savedNoteId === noteId) seededVersionRef.current = version;
+  }, [noteId]);
+
   const save = useNoteSave({
     noteId,
     getEditor: () => editorRef.current,
     shouldSave,
+    onSavedVersion: acceptSavedVersion,
   });
 
   // Fed by `onUpdate` rather than `onTransaction` as §2.2 sketches it, and the
@@ -735,4 +744,3 @@ export function NoteView() {
     </div>
   );
 }
-

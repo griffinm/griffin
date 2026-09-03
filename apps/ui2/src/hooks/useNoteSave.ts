@@ -34,6 +34,12 @@ interface StoredDraft {
   baseVersion: number;
 }
 
+interface PendingSave {
+  noteId: string;
+  html: string;
+  baseVersion: number;
+}
+
 function readDraft(noteId: string): StoredDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_PREFIX + noteId);
@@ -106,10 +112,13 @@ export function useNoteSave({
   noteId,
   getEditor,
   shouldSave,
+  onSavedVersion,
 }: {
   noteId: string | undefined;
   getEditor: () => TiptapEditor | null;
   shouldSave?: () => boolean;
+  /** Acknowledge this editor's own version before reconciliation can inspect it. */
+  onSavedVersion?: (_noteId: string, _version: number) => void;
 }) {
   const updateNoteMutation = useUpdateNote();
   const [status, setStatus] = useState<SaveStatus>('idle');
@@ -121,8 +130,11 @@ export function useNoteSave({
   const savingIndicatorRef = useRef<NodeJS.Timeout | null>(null);
   const savedIndicatorRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightRef = useRef(false);
+  /** One coalesced pending document per note, kept in insertion order. */
+  const queuedSavesRef = useRef<Map<string, PendingSave>>(new Map());
+  const drainQueueRef = useRef<() => boolean>(() => false);
   /** The last HTML we tried to write, so Retry has something to send. */
-  const pendingHtmlRef = useRef<string | null>(null);
+  const pendingSaveRef = useRef<PendingSave | null>(null);
   /**
    * The note version this editor's content corresponds to. Seeded on mount and
    * advanced by our own saves, so §2.16's reconcile can tell "the server moved
@@ -138,6 +150,10 @@ export function useNoteSave({
   shouldSaveRef.current = shouldSave;
   const getEditorRef = useRef(getEditor);
   getEditorRef.current = getEditor;
+  const onSavedVersionRef = useRef(onSavedVersion);
+  onSavedVersionRef.current = onSavedVersion;
+  const currentNoteIdRef = useRef(noteId);
+  currentNoteIdRef.current = noteId;
 
   const clearTimers = useCallback(() => {
     if (debounceRef.current) {
@@ -151,34 +167,63 @@ export function useNoteSave({
   }, []);
 
   const sendSave = useCallback(
-    (html: string) => {
-      if (!noteId) return;
-
+    (pending: PendingSave) => {
+      const { noteId: targetNoteId, html, baseVersion } = pending;
       inFlightRef.current = true;
-      pendingHtmlRef.current = html;
+      pendingSaveRef.current = pending;
       // Written *before* the request, not after: the point of the buffer is to
       // survive the request never completing.
-      writeDraft(noteId, {
+      writeDraft(targetNoteId, {
         html,
         savedAt: Date.now(),
-        baseVersion: baseVersionRef.current,
+        baseVersion,
       });
 
       if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
-      savingIndicatorRef.current = setTimeout(() => setStatus('saving'), SAVING_VISIBLE_AFTER);
+      savingIndicatorRef.current = setTimeout(() => {
+        if (currentNoteIdRef.current === targetNoteId) setStatus('saving');
+      }, SAVING_VISIBLE_AFTER);
 
       // mutateAsync, not mutate with per-call callbacks: React Query drops those
       // when the component unmounts mid-flight, which is exactly the shape of
       // the unmount flush — and is how every inserted question node used to be
       // destroyed (U-8).
-      mutateRef.current({ id: noteId, note: { content: html } })
+      mutateRef.current({ id: targetNoteId, note: { content: html } })
         .then((updated) => {
+          // React Query writes the PATCH response into the note cache before
+          // mutateAsync resolves. Advance NoteView's conflict baseline before
+          // dropping the in-flight guard, or our own version bump can be
+          // mistaken for an outside edit on the next render.
+          onSavedVersionRef.current?.(targetNoteId, updated.version);
           inFlightRef.current = false;
           if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
-          baseVersionRef.current = updated.version;
-          pendingHtmlRef.current = null;
+          if (currentNoteIdRef.current === targetNoteId) {
+            baseVersionRef.current = updated.version;
+          }
+          pendingSaveRef.current = null;
           // Only a confirmed write clears the buffer.
-          clearDraft(noteId);
+          clearDraft(targetNoteId);
+
+          // A queued edit for this same note was based on the version that just
+          // succeeded. Carry the acknowledgement forward before sending it.
+          const queuedForThisNote = queuedSavesRef.current.get(targetNoteId);
+          if (queuedForThisNote) {
+            queuedSavesRef.current.set(targetNoteId, {
+              ...queuedForThisNote,
+              baseVersion: updated.version,
+            });
+          }
+
+          // A debounce/unmount may have made a newer document due while this
+          // request was running. Start that write now, keeping requests ordered
+          // and ensuring an older response can never clear a newer in-flight
+          // save's state.
+          if (drainQueueRef.current()) return;
+
+          // The view can move to another note while an unmount flush finishes.
+          // Do not display note A's acknowledgement in note B's title row.
+          if (currentNoteIdRef.current !== targetNoteId) return;
+
           setLastSavedAt(new Date());
           setStatus('saved');
           if (savedIndicatorRef.current) clearTimeout(savedIndicatorRef.current);
@@ -190,26 +235,55 @@ export function useNoteSave({
         .catch(() => {
           inFlightRef.current = false;
           if (savingIndicatorRef.current) clearTimeout(savingIndicatorRef.current);
+          // If the user already navigated away, do not show this note's failure
+          // on the newly opened note. Its local draft remains available.
+          if (currentNoteIdRef.current !== targetNoteId) {
+            drainQueueRef.current();
+            return;
+          }
           // Still unsaved, so the next edit — or Retry — tries again.
           dirtyRef.current = true;
           setStatus('error');
         });
     },
-    [noteId],
+    [],
   );
 
   /** Write now if there is anything to write. Safe to call at any time. */
   const flush = useCallback(() => {
     clearTimers();
+    if (!noteId) return;
     if (!dirtyRef.current) return;
     if (shouldSaveRef.current && !shouldSaveRef.current()) return;
 
     const editor = getEditorRef.current();
     if (!editor || editor.isDestroyed) return;
 
+    const html = editor.getHTML();
+    const pending = {
+      noteId,
+      html,
+      baseVersion: baseVersionRef.current,
+    };
     dirtyRef.current = false;
-    sendSave(editor.getHTML());
-  }, [clearTimers, sendSave]);
+
+    if (inFlightRef.current) {
+      // Coalesce all edits made during the active request into one latest-value
+      // write. Buffer it now as this may be an unmount flush and the editor may
+      // no longer exist by the time the first request completes.
+      queuedSavesRef.current.set(noteId, pending);
+      writeDraft(noteId, {
+        html,
+        savedAt: Date.now(),
+        baseVersion: pending.baseVersion,
+      });
+      return;
+    }
+
+    // The live editor supersedes anything previously queued after a failure.
+    queuedSavesRef.current.delete(noteId);
+    sendSave(pending);
+  }, [clearTimers, noteId, sendSave]);
 
   const flushRef = useRef(flush);
   flushRef.current = flush;
@@ -218,7 +292,8 @@ export function useNoteSave({
   const cancel = useCallback(() => {
     clearTimers();
     dirtyRef.current = false;
-  }, [clearTimers]);
+    if (noteId) queuedSavesRef.current.delete(noteId);
+  }, [clearTimers, noteId]);
 
   const onUpdate = useCallback(() => {
     dirtyRef.current = true;
@@ -237,15 +312,56 @@ export function useNoteSave({
   }, []);
 
   const retry = useCallback(() => {
-    const html = pendingHtmlRef.current;
     if (!noteId) return;
-    if (html !== null) {
-      dirtyRef.current = false;
-      sendSave(html);
+    if (inFlightRef.current) return;
+
+    // If the editor changed after the failed attempt, its live document is the
+    // newest value and must win over both the attempted and queued snapshots.
+    if (dirtyRef.current) {
+      flushRef.current();
       return;
     }
-    flushRef.current();
+
+    const queued = queuedSavesRef.current.get(noteId);
+    const pending = queued ?? pendingSaveRef.current;
+    if (!pending || pending.noteId !== noteId) return;
+    queuedSavesRef.current.delete(noteId);
+    sendSave(pending);
   }, [noteId, sendSave]);
+
+  const drainQueue = useCallback(() => {
+    if (inFlightRef.current) return false;
+
+    const nextEntry = queuedSavesRef.current.entries().next();
+    if (nextEntry.done) return false;
+
+    const [queuedNoteId, queued] = nextEntry.value;
+    let next = queued;
+    if (dirtyRef.current && currentNoteIdRef.current === queuedNoteId) {
+      const editor = getEditorRef.current();
+      if (editor && !editor.isDestroyed) {
+        // Edits made after the queued snapshot supersede it. They are already
+        // based on the save that just succeeded, so send the newest document.
+        clearTimers();
+        next = { ...queued, html: editor.getHTML() };
+        dirtyRef.current = false;
+      }
+    }
+
+    if (
+      currentNoteIdRef.current === queuedNoteId &&
+      shouldSaveRef.current &&
+      !shouldSaveRef.current()
+    ) {
+      queuedSavesRef.current.delete(queuedNoteId);
+      return false;
+    }
+
+    queuedSavesRef.current.delete(queuedNoteId);
+    sendSave(next);
+    return true;
+  }, [clearTimers, sendSave]);
+  drainQueueRef.current = drainQueue;
 
   /** Called once when the editor is seeded, and whenever it is re-seeded. */
   const setBaseVersion = useCallback((version: number) => {
