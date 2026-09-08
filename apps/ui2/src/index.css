@@ -43,12 +43,11 @@
    color scheme.
    ────────────────────────────────────────────────────────────────────────── */
 :root {
-  /* Type. The measure is the one number that changes how a long note reads:
-     unbounded, a maximised window runs prose to 150+ characters a line. */
+  /* Type. No measure cap: the editor's blocks run the full width of the note
+     pane, so the window is the only thing that sets line length. */
   --prose-font: var(--font-sans);
   --prose-size: 16px;
   --prose-leading: 1.7;
-  --prose-measure: 68ch;
 
   /* Rhythm. One gap between blocks, a bigger one before a section, and a small
      one after a heading so it binds to the text it introduces. Paragraph

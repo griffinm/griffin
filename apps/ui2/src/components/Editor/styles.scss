@@ -127,24 +127,6 @@
     margin-block-end: 0;
   }
 
-  // ---- measure --------------------------------------------------------------
-  //
-  // Capped, not centered: the note's title sits left-aligned directly above
-  // this, and a centered column would fail to line up with the name of the
-  // thing it belongs to. Wide blocks opt out — 83 prose tables across 67 notes
-  // are load-bearing, and squeezing them into 68ch would put every one of them
-  // behind a horizontal scrollbar.
-  > * {
-    max-width: var(--prose-measure);
-  }
-
-  // `.node-dataTable` rather than `.data-table-component`: ReactNodeViewRenderer
-  // puts a `div.react-renderer.node-<name>` between the editor and the
-  // component's own root, and it is that wrapper the cap above lands on.
-  > :is(pre, table, .tableWrapper, .node-dataTable, hr) {
-    max-width: none;
-  }
-
   // ---- heading scale --------------------------------------------------------
   //
   // Rebuilt around h2, which is the de-facto section header in this corpus (160

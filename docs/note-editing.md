@@ -82,6 +82,12 @@ Verified in §2 but owned by no step in §8 — tracked here so they don't fall 
 
 _Newest first._
 
+- **2026-09-08** — The prose measure is gone. `T1-5` capped every top-level editor block at
+  `--prose-measure: 68ch`, with `pre`/`table`/`.tableWrapper`/DataTable/`hr` escaping to full width.
+  Both rules and the token are removed: content now grows with the window, so the note pane's width
+  is the only thing setting line length. Mobile's 16px editor padding stays — on a phone the window
+  is already the measure, and the padding is what keeps text off the screen edge. `shared-note.css`
+  keeps its own `48rem` centered column; that is a public document page, not the editor.
 - **2026-09-03** — Routine note autosaves are silent. The transient "Saving…" / "Saved" label
   was inserted between the tag field and action menus, so its changing width made the tag field
   bounce horizontally while someone typed. The actionable **"Not saved — Retry"** failure state

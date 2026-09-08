@@ -426,8 +426,8 @@ export function Editor({
           },
           ...(isMobile && {
             // 5px was buying width back from a line that ran the full screen.
-            // The measure cap does that job now, so the text can have a margin
-            // to breathe in instead of sitting on the screen edge.
+            // On a phone the window is already the measure, so the text can
+            // have a margin to breathe in instead of sitting on the screen edge.
             '& .MuiTiptap-RichTextField-content': {
               paddingLeft: '16px',
               paddingRight: '16px',
